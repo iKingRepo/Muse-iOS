@@ -71,36 +71,28 @@ jobs:
       - name: Install ldid
         run: brew install ldid
 
-      - name: Build Muse archive
-        run: ./tools/release/build-app.sh --no-signing
-
-      - name: Locate GeckoView.framework with Swift module
+      - name: Build GeckoView framework
         run: |
           set -euo pipefail
-          FW="$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -path '*/Build/Products/Release-iphoneos/GeckoView.framework' | head -n 1 || true)"
-          echo "found framework: $FW"
-          if [ -z "$FW" ] || [ ! -d "$FW/Modules" ]; then
-            echo "GeckoView.framework with Modules not found; building GeckoView target directly"
-            mkdir -p dist
-            cp browser/Configuration/Reynard.xcconfig dist/Reynard.xcconfig
-            build_sha="$(git rev-parse HEAD | cut -c1-7)"
-            sed -i '' -E -e "s|^CURRENT_BUILD = .*|CURRENT_BUILD = ${build_sha}|" dist/Reynard.xcconfig
-            xcodebuild build \
-              -project browser/Reynard.xcodeproj \
-              -target GeckoView \
-              -sdk iphoneos \
-              -arch arm64 \
-              -configuration Release \
-              -xcconfig dist/Reynard.xcconfig \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              PROVISIONING_PROFILE_SPECIFIER="" || true
-            FW="$(find "$HOME/Library/Developer/Xcode/DerivedData" "$PWD" -type d -path '*/Release-iphoneos/GeckoView.framework' | head -n 1 || true)"
-          fi
-          test -n "$FW"
+          mkdir -p dist
+          cp browser/Configuration/Reynard.xcconfig dist/Reynard.xcconfig
+          build_sha="$(git rev-parse HEAD | cut -c1-7)"
+          sed -i '' -E -e "s|^CURRENT_BUILD = .*|CURRENT_BUILD = ${build_sha}|" dist/Reynard.xcconfig
+          xcodebuild build \
+            -project browser/Reynard.xcodeproj \
+            -target GeckoView \
+            -sdk iphoneos \
+            -arch arm64 \
+            -configuration Release \
+            -xcconfig dist/Reynard.xcconfig \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
+          FW="$PWD/browser/build/Release-iphoneos/GeckoView.framework"
+          test -d "$FW/Modules/GeckoView.swiftmodule"
           ls -la "$FW"
-          ls -la "$FW/Modules" || true
+          ls -la "$FW/Modules"
           echo "GECKOVIEW_FW=$FW" >> "$GITHUB_ENV"
 
       - name: Build Swift tweak
