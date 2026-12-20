@@ -1,5 +1,6 @@
 import UIKit
 import GeckoView
+import ImageIO
 
 private let kLaunchModeHome = 1
 private let kLaunchModeLast = 2
@@ -89,6 +90,28 @@ final class MuseNavigationDelegate: NSObject, NavigationDelegate {
 }
 
 @MainActor
+final class MuseContentDelegate: NSObject, ContentDelegate {
+    func onPageBackgroundColorChange(session: GeckoSession, color: UIColor) {
+        MuseWeb.shared.pageBackgroundColorChanged(color)
+    }
+
+    func onFirstContentfulPaint(session: GeckoSession) {
+        MuseWeb.shared.pageLoadingChanged(false)
+    }
+}
+
+@MainActor
+final class MuseProgressDelegate: NSObject, ProgressDelegate {
+    func onPageStart(session: GeckoSession, url: String) {
+        MuseWeb.shared.pageLoadingChanged(true)
+    }
+
+    func onPageStop(session: GeckoSession, success: Bool) {
+        MuseWeb.shared.pageLoadingChanged(false)
+    }
+}
+
+@MainActor
 final class MusePermissionDelegate: NSObject, PermissionEmbedderDelegate {
     func permissionDelegate(decideContentPermission permission: ContentPermission, session: GeckoSession) async -> ContentPermission.Value {
         museLog("permission content \(permission.permission?.rawValue ?? "unknown") uri=\(permission.uri)")
@@ -134,8 +157,20 @@ final class MuseWeb {
     private var session: GeckoSession?
     private var navDelegate: MuseNavigationDelegate?
     private var permissionDelegateRef: MusePermissionDelegate?
+    private var contentDelegateRef: MuseContentDelegate?
+    private var progressDelegateRef: MuseProgressDelegate?
+    var onBackgroundColorChange: ((UIColor) -> Void)?
+    var onLoadingChange: ((Bool) -> Void)?
 
     var activeSession: GeckoSession? { session }
+
+    func pageBackgroundColorChanged(_ color: UIColor) {
+        onBackgroundColorChange?(color)
+    }
+
+    func pageLoadingChanged(_ loading: Bool) {
+        onLoadingChange?(loading)
+    }
 
     func attach(to geckoView: GeckoView) -> GeckoSession {
         if let existing = session {
@@ -154,11 +189,17 @@ final class MuseWeb {
         let newSession = GeckoSession(settings: settings)
         let delegate = MuseNavigationDelegate()
         let permissionDelegate = MusePermissionDelegate()
+        let contentDelegate = MuseContentDelegate()
+        let progressDelegate = MuseProgressDelegate()
         newSession.navigationDelegate = delegate
         newSession.permissionDelegate = permissionDelegate
+        newSession.contentDelegate = contentDelegate
+        newSession.progressDelegate = progressDelegate
         newSession.open()
         navDelegate = delegate
         permissionDelegateRef = permissionDelegate
+        contentDelegateRef = contentDelegate
+        progressDelegateRef = progressDelegate
         session = newSession
         geckoView.session = newSession
         newSession.setActive(true)
@@ -181,6 +222,7 @@ final class MuseWeb {
 final class MuseSidebarView: UIView {
     var onClose: (() -> Void)?
     var onReload: (() -> Void)?
+    var onHidden: (() -> Void)?
 
     private let dim = UIControl()
     private let panel = UIView()
@@ -272,13 +314,23 @@ final class MuseSidebarView: UIView {
     }
 
     func hide(animated: Bool) {
-        if isHidden { return }
+        if isHidden {
+            onHidden?()
+            return
+        }
         animationGeneration += 1
         let generation = animationGeneration
         panel.layer.removeAllAnimations()
         dim.layer.removeAllAnimations()
+        guard animated else {
+            isHidden = true
+            dim.alpha = 1
+            panel.transform = .identity
+            onHidden?()
+            return
+        }
         UIView.animate(
-            withDuration: animated ? 0.22 : 0,
+            withDuration: 0.22,
             delay: 0,
             options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
         ) {
@@ -289,26 +341,56 @@ final class MuseSidebarView: UIView {
             self.isHidden = true
             self.dim.alpha = 1
             self.panel.transform = .identity
+            self.onHidden?()
         }
     }
+}
+
+func museMakeAnimatedImage(base64: String) -> UIImage? {
+    guard let data = Data(base64Encoded: base64),
+          let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    let count = CGImageSourceGetCount(source)
+    var images: [UIImage] = []
+    var duration: TimeInterval = 0
+    for index in 0..<count {
+        guard let cg = CGImageSourceCreateImageAtIndex(source, index, nil) else { continue }
+        images.append(UIImage(cgImage: cg))
+        var delay = 0.04
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+           let gif = props[kCGImagePropertyGIFDictionary] as? [CFString: Any] {
+            if let unclamped = gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double, unclamped > 0 {
+                delay = unclamped
+            } else if let clamped = gif[kCGImagePropertyGIFDelayTime] as? Double, clamped > 0 {
+                delay = clamped
+            }
+        }
+        duration += delay
+    }
+    guard !images.isEmpty else { return nil }
+    return UIImage.animatedImage(with: images, duration: duration)
 }
 
 @MainActor
 final class MusePageController: UIViewController {
     private let geckoView = GeckoView()
     private let webClip = UIView()
-    private let sidebar = MuseSidebarView()
+    private let loadingOverlay = UIView()
+    private let loadingImageView = UIImageView()
     private var didAttach = false
     private(set) var isSidebarVisible = false
     private var focusedInputOffset: CGFloat = 0
     private var keyboardLayoutTask: Task<Void, Never>?
+    private var sidebarWindow: UIWindow?
+    private var sidebarView: MuseSidebarView?
+    private var currentBackgroundColor: UIColor = .systemBackground
+    private var isLoading = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .secondarySystemBackground
+        view.backgroundColor = .systemBackground
 
         webClip.translatesAutoresizingMaskIntoConstraints = false
-        webClip.backgroundColor = .secondarySystemBackground
+        webClip.backgroundColor = .systemBackground
         webClip.clipsToBounds = true
         view.addSubview(webClip)
 
@@ -325,16 +407,24 @@ final class MusePageController: UIViewController {
             geckoView.trailingAnchor.constraint(equalTo: webClip.trailingAnchor),
         ])
 
-        sidebar.translatesAutoresizingMaskIntoConstraints = false
-        sidebar.isHidden = true
-        sidebar.onClose = { [weak self] in self?.closeSidebar(animated: true) }
-        sidebar.onReload = { [weak self] in self?.reloadMuse() }
-        view.addSubview(sidebar)
+        loadingOverlay.translatesAutoresizingMaskIntoConstraints = false
+        loadingOverlay.backgroundColor = .systemBackground
+        loadingOverlay.isHidden = true
+        view.addSubview(loadingOverlay)
+        loadingImageView.translatesAutoresizingMaskIntoConstraints = false
+        loadingImageView.contentMode = .scaleAspectFit
+        loadingImageView.image = museMakeAnimatedImage(base64: museLoadingGifBase64)
+        loadingImageView.isUserInteractionEnabled = false
+        loadingOverlay.addSubview(loadingImageView)
         NSLayoutConstraint.activate([
-            sidebar.topAnchor.constraint(equalTo: view.topAnchor),
-            sidebar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            sidebar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            sidebar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            loadingOverlay.topAnchor.constraint(equalTo: webClip.topAnchor),
+            loadingOverlay.bottomAnchor.constraint(equalTo: webClip.bottomAnchor),
+            loadingOverlay.leadingAnchor.constraint(equalTo: webClip.leadingAnchor),
+            loadingOverlay.trailingAnchor.constraint(equalTo: webClip.trailingAnchor),
+            loadingImageView.centerXAnchor.constraint(equalTo: loadingOverlay.centerXAnchor),
+            loadingImageView.centerYAnchor.constraint(equalTo: loadingOverlay.centerYAnchor),
+            loadingImageView.widthAnchor.constraint(equalToConstant: 80),
+            loadingImageView.heightAnchor.constraint(equalToConstant: 80),
         ])
 
         NotificationCenter.default.addObserver(
@@ -354,12 +444,55 @@ final class MusePageController: UIViewController {
     func attachIfNeeded() {
         guard !didAttach else { return }
         didAttach = true
+        MuseWeb.shared.onBackgroundColorChange = { [weak self] color in
+            self?.applyBackgroundColor(color)
+        }
+        MuseWeb.shared.onLoadingChange = { [weak self] loading in
+            self?.setLoading(loading)
+        }
         _ = MuseWeb.shared.attach(to: geckoView)
+        setLoading(true)
+    }
+
+    func applyBackgroundColor(_ color: UIColor) {
+        currentBackgroundColor = color
+        view.backgroundColor = color
+        webClip.backgroundColor = color
+        loadingOverlay.backgroundColor = color
+        view.window?.backgroundColor = color
+    }
+
+    private func setLoading(_ loading: Bool) {
+        if loading {
+            isLoading = true
+            loadingOverlay.backgroundColor = currentBackgroundColor
+            loadingOverlay.isHidden = false
+            loadingOverlay.alpha = 0
+            UIView.animate(withDuration: 0.15) {
+                self.loadingOverlay.alpha = 1
+            }
+        } else {
+            isLoading = false
+            guard !loadingOverlay.isHidden else { return }
+            UIView.animate(
+                withDuration: 0.22,
+                delay: 0,
+                options: [.curveEaseOut, .beginFromCurrentState]
+            ) {
+                self.loadingOverlay.alpha = 0
+            } completion: { _ in
+                if !self.isLoading {
+                    self.loadingOverlay.isHidden = true
+                    self.loadingOverlay.alpha = 1
+                }
+            }
+        }
     }
 
     func setForeground(_ active: Bool) {
         MuseWeb.shared.setActive(active)
         if !active {
+            closeSidebar(animated: false)
             MuseWeb.shared.activeSession?.dismissSoftwareKeyboard()
             resetFocusedInputRelocation(duration: 0, options: [])
         }
@@ -369,20 +502,57 @@ final class MusePageController: UIViewController {
         if isSidebarVisible { closeSidebar(animated: true) } else { openSidebar() }
     }
 
+    private func ensureSidebarWindow() -> MuseSidebarView? {
+        if let existing = sidebarView { return existing }
+        guard let scene = view.window?.windowScene else { return nil }
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 2)
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        let host = UIViewController()
+        host.view.backgroundColor = .clear
+        let content = MuseSidebarView(frame: .zero)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.onClose = { [weak self] in self?.closeSidebar(animated: true) }
+        content.onReload = { [weak self] in self?.reloadMuse() }
+        content.onHidden = { [weak self] in self?.sidebarWindow?.isHidden = true }
+        host.view.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: host.view.topAnchor),
+            content.leadingAnchor.constraint(equalTo: host.view.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: host.view.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: host.view.bottomAnchor),
+        ])
+        window.rootViewController = host
+        window.isHidden = true
+        sidebarWindow = window
+        sidebarView = content
+        return content
+    }
+
     func openSidebar() {
         guard !isSidebarVisible else { return }
+        guard let view = ensureSidebarWindow() else { return }
         isSidebarVisible = true
-        sidebar.show(animated: true)
+        sidebarWindow?.isHidden = false
+        view.show(animated: true)
+        museLog("sidebar open")
     }
 
     func closeSidebar(animated: Bool) {
         guard isSidebarVisible else { return }
         isSidebarVisible = false
-        sidebar.hide(animated: animated)
+        if let view = sidebarView {
+            view.hide(animated: animated)
+        } else {
+            sidebarWindow?.isHidden = true
+        }
+        museLog("sidebar close")
     }
 
     private func reloadMuse() {
         MuseHaptic.light()
+        setLoading(true)
         MuseWeb.shared.reload()
         closeSidebar(animated: true)
         museLog("reload page")
@@ -462,7 +632,6 @@ final class MusePageController: UIViewController {
         }
     }
 }
-
 final class MusePageWindow: UIWindow {}
 
 final class MuseBallWindow: UIWindow {
@@ -599,7 +768,7 @@ final class MuseBallController: UIViewController {
 
     private func perchGeometry(side: Int) -> (image: UIImage?, frame: CGRect) {
         let image = side == 1 ? perchLeftImage : perchRightImage
-        let height: CGFloat = 88
+        let height: CGFloat = ballSize.height
         let aspect = (image?.size.width ?? 598) / max(1, image?.size.height ?? 1321)
         let width = height * aspect
         let safe = safeBounds()
@@ -789,7 +958,7 @@ final class MuseRuntime: NSObject {
         let pageVC = MusePageController()
         pageWindow.rootViewController = pageVC
         pageWindow.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        pageWindow.backgroundColor = .secondarySystemBackground
+        pageWindow.backgroundColor = .systemBackground
         pageWindow.isHidden = true
         museWindow = pageWindow
         museVC = pageVC

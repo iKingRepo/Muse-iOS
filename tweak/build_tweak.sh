@@ -46,7 +46,8 @@ xcrun --sdk iphoneos swiftc \
   -Xlinker "$BUILD_DIR/MuseBootstrap.o" \
   -emit-library -o "$OUT/MuseFloating.dylib" \
   "$ROOT/tweak/MuseTweak.swift" \
-  "$ROOT/tweak/MuseIconData.swift"
+  "$ROOT/tweak/MuseIconData.swift" \
+  "$ROOT/tweak/MuseLoadingData.swift"
 
 xcrun install_name_tool \
   -change /usr/lib/swift/libswift_Concurrency.dylib \
