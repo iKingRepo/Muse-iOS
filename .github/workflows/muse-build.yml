@@ -1,0 +1,75 @@
+name: Build Muse Gecko
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  gecko-standard-1:
+    name: Build Gecko (1/3)
+    uses: ./.github/workflows/build-gecko.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+
+  gecko-standard-2:
+    name: Build Gecko (2/3)
+    needs: gecko-standard-1
+    if: ${{ needs.gecko-standard-1.outputs.checkpoint != '' }}
+    uses: ./.github/workflows/build-gecko.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+      checkpoint: ${{ needs.gecko-standard-1.outputs.checkpoint }}
+
+  gecko-standard-3:
+    name: Build Gecko (3/3)
+    needs: gecko-standard-2
+    if: ${{ needs.gecko-standard-2.outputs.checkpoint != '' }}
+    uses: ./.github/workflows/build-gecko.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+      checkpoint: ${{ needs.gecko-standard-2.outputs.checkpoint }}
+      final: true
+
+  app-standard:
+    name: Package Muse TrollStore TIPA
+    needs: [gecko-standard-1, gecko-standard-2, gecko-standard-3]
+    if: ${{ !cancelled() && !failure() }}
+    uses: ./.github/workflows/build-app.yml
+    with:
+      checkout_ref: ${{ github.sha }}
+      variant: standard
+
+  publish:
+    name: Publish build asset
+    needs: app-standard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Muse package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Muse-TrollStore
+          path: dist
+
+      - name: Publish private build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          tag="muse-ios-build-${{ github.run_id }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/Muse-TrollStore.tipa dist/Muse-TrollStore.tipa.sha256 --clobber
+          else
+            gh release create "$tag" dist/Muse-TrollStore.tipa dist/Muse-TrollStore.tipa.sha256 \
+              --title "Muse iOS build ${{ github.run_number }}" \
+              --notes "Muse iOS single-account Gecko TrollStore build. Commit: ${{ github.sha }}. Context: gvctx6d75736531." \
+              --prerelease
+          fi
