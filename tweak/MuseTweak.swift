@@ -102,6 +102,33 @@ final class MusePermissionDelegate: NSObject, PermissionEmbedderDelegate {
 }
 
 @MainActor
+enum MuseUserAgent {
+    static func websiteMode() -> WebsiteModeSetting {
+        let defaults = UserDefaults.standard
+        let useAndroid = (defaults.object(forKey: "default.CompatibilitySettings.useAndroidUserAgent") as? Bool) ?? true
+        guard useAndroid else { return .mobile }
+        let geckoMajor = GeckoRuntime.version.split(whereSeparator: { !$0.isNumber }).first.map(String.init) ?? "0"
+        let mobileUserAgent = "Mozilla/5.0 (Android 15; Mobile; rv:\(geckoMajor).0) Gecko/\(geckoMajor).0 Firefox/\(geckoMajor).0"
+        let mobilePlatform = "Linux armv81"
+        let mobileAppVersion = "5.0 (Android 15)"
+        let customUserAgent = defaults.string(forKey: "default.CompatibilitySettings.customUserAgent") ?? ""
+        let customPlatform = defaults.string(forKey: "default.CompatibilitySettings.customPlatform") ?? ""
+        let customAppVersion = defaults.string(forKey: "default.CompatibilitySettings.customAppVersion") ?? ""
+        let customOscpu = defaults.string(forKey: "default.CompatibilitySettings.customOscpu") ?? ""
+        let customBuildID = defaults.string(forKey: "default.CompatibilitySettings.customBuildID") ?? ""
+        return WebsiteModeSetting(
+            userAgentOverride: customUserAgent.isEmpty ? mobileUserAgent : customUserAgent,
+            platformOverride: customPlatform.isEmpty ? mobilePlatform : customPlatform,
+            appVersionOverride: customAppVersion.isEmpty ? mobileAppVersion : customAppVersion,
+            oscpuOverride: customOscpu.isEmpty ? mobilePlatform : customOscpu,
+            buildIDOverride: customBuildID.isEmpty ? nil : customBuildID,
+            userAgentMode: 0,
+            viewportMode: 0
+        )
+    }
+}
+
+@MainActor
 final class MuseWeb {
     static let shared = MuseWeb()
     private var session: GeckoSession?
@@ -115,13 +142,15 @@ final class MuseWeb {
             if geckoView.session !== existing { geckoView.session = existing }
             return existing
         }
+        let websiteMode = MuseUserAgent.websiteMode()
         let settings = GeckoSessionSettings(
-            websiteMode: .mobile,
+            websiteMode: websiteMode,
             pageZoom: .default,
             language: LanguageSetting(codes: ["zh-CN", "zh", "en"]),
             sessionContextId: "gvctx6d75736531",
             unsafeSessionContextId: "muse1"
         )
+        museLog("ua=\(websiteMode.userAgentOverride ?? "default")")
         let newSession = GeckoSession(settings: settings)
         let delegate = MuseNavigationDelegate()
         let permissionDelegate = MusePermissionDelegate()
@@ -142,23 +171,31 @@ final class MuseWeb {
     func setActive(_ active: Bool) {
         session?.setActive(active)
     }
+
+    func reload() {
+        session?.reload()
+    }
 }
 
 @MainActor
 final class MuseSidebarView: UIView {
     var onClose: (() -> Void)?
+    var onReload: (() -> Void)?
 
     private let dim = UIControl()
     private let panel = UIView()
     private let titleLabel = UILabel()
     private let closeButton = UIButton(type: .system)
+    private let reloadButton = UIButton(type: .system)
     private let bodyLabel = UILabel()
     private let hintLabel = UILabel()
     private var panelWidth: CGFloat = 300
+    private var animationGeneration = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
+        clipsToBounds = true
         dim.backgroundColor = UIColor.black.withAlphaComponent(0.35)
         dim.addTarget(self, action: #selector(dimTapped), for: .touchUpInside)
         addSubview(dim)
@@ -174,6 +211,15 @@ final class MuseSidebarView: UIView {
         closeButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         panel.addSubview(closeButton)
+        reloadButton.setTitle("  刷新页面", for: .normal)
+        reloadButton.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
+        reloadButton.tintColor = .label
+        reloadButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        reloadButton.contentHorizontalAlignment = .leading
+        reloadButton.backgroundColor = .tertiarySystemFill
+        reloadButton.layer.cornerRadius = 12
+        reloadButton.addTarget(self, action: #selector(reloadTapped), for: .touchUpInside)
+        panel.addSubview(reloadButton)
         bodyLabel.text = "账号侧边栏（骨架）\n\n后续在这里移植 muse-launcher 的多账号列表、切换与新增。"
         bodyLabel.numberOfLines = 0
         bodyLabel.textColor = .secondaryLabel
@@ -197,26 +243,28 @@ final class MuseSidebarView: UIView {
         let top = max(safeAreaInsets.top, 24) + 16
         titleLabel.frame = CGRect(x: 20, y: top, width: panelWidth - 96, height: 30)
         closeButton.frame = CGRect(x: panelWidth - 76, y: top, width: 60, height: 30)
-        bodyLabel.frame = CGRect(x: 20, y: top + 54, width: panelWidth - 40, height: 120)
+        reloadButton.frame = CGRect(x: 16, y: top + 48, width: panelWidth - 32, height: 46)
+        bodyLabel.frame = CGRect(x: 20, y: top + 112, width: panelWidth - 40, height: 120)
         hintLabel.frame = CGRect(x: 20, y: bounds.height - safeAreaInsets.bottom - 62, width: panelWidth - 40, height: 48)
     }
 
     @objc private func dimTapped() { onClose?() }
     @objc private func closeTapped() { onClose?() }
+    @objc private func reloadTapped() { onReload?() }
 
     func show(animated: Bool) {
-        guard isHidden else { return }
+        animationGeneration += 1
         setNeedsLayout()
         layoutIfNeeded()
+        panel.layer.removeAllAnimations()
+        dim.layer.removeAllAnimations()
+        isHidden = false
         dim.alpha = 0
         panel.transform = CGAffineTransform(translationX: -panelWidth, y: 0)
-        isHidden = false
         UIView.animate(
-            withDuration: animated ? 0.30 : 0,
+            withDuration: animated ? 0.28 : 0,
             delay: 0,
-            usingSpringWithDamping: 0.9,
-            initialSpringVelocity: 0.2,
-            options: [.beginFromCurrentState, .allowUserInteraction]
+            options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
         ) {
             self.dim.alpha = 1
             self.panel.transform = .identity
@@ -224,15 +272,20 @@ final class MuseSidebarView: UIView {
     }
 
     func hide(animated: Bool) {
-        guard !isHidden else { return }
+        if isHidden { return }
+        animationGeneration += 1
+        let generation = animationGeneration
+        panel.layer.removeAllAnimations()
+        dim.layer.removeAllAnimations()
         UIView.animate(
-            withDuration: animated ? 0.24 : 0,
+            withDuration: animated ? 0.22 : 0,
             delay: 0,
             options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
         ) {
             self.dim.alpha = 0
             self.panel.transform = CGAffineTransform(translationX: -self.panelWidth, y: 0)
         } completion: { _ in
+            guard generation == self.animationGeneration else { return }
             self.isHidden = true
             self.dim.alpha = 1
             self.panel.transform = .identity
@@ -275,6 +328,7 @@ final class MusePageController: UIViewController {
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.isHidden = true
         sidebar.onClose = { [weak self] in self?.closeSidebar(animated: true) }
+        sidebar.onReload = { [weak self] in self?.reloadMuse() }
         view.addSubview(sidebar)
         NSLayoutConstraint.activate([
             sidebar.topAnchor.constraint(equalTo: view.topAnchor),
@@ -325,6 +379,13 @@ final class MusePageController: UIViewController {
         guard isSidebarVisible else { return }
         isSidebarVisible = false
         sidebar.hide(animated: animated)
+    }
+
+    private func reloadMuse() {
+        MuseHaptic.light()
+        MuseWeb.shared.reload()
+        closeSidebar(animated: true)
+        museLog("reload page")
     }
 
     @objc private func keyboardWillChange(_ notification: Notification) {
@@ -420,9 +481,9 @@ final class MuseBallController: UIViewController {
     private let ballView = UIImageView()
     private let hotspotView = UIView()
     private let ballSize = CGSize(width: 44, height: 52)
-    private let dockedVisibleFraction: CGFloat = 0.58
     private var normalImage: UIImage?
-    private var mirroredImage: UIImage?
+    private var perchLeftImage: UIImage?
+    private var perchRightImage: UIImage?
     private var placed = false
     private var hiddenSide = 0
     private var hiddenY: CGFloat = 0
@@ -432,13 +493,14 @@ final class MuseBallController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .clear
 
-        if let data = Data(base64Encoded: museIconBase64), let image = UIImage(data: data) {
-            normalImage = image
-            if let cg = image.cgImage {
-                mirroredImage = UIImage(cgImage: cg, scale: image.scale, orientation: .upMirrored)
-            } else {
-                mirroredImage = image
-            }
+        if let data = Data(base64Encoded: museIconBase64) {
+            normalImage = UIImage(data: data)
+        }
+        if let data = Data(base64Encoded: musePerchLeftBase64) {
+            perchLeftImage = UIImage(data: data)
+        }
+        if let data = Data(base64Encoded: musePerchRightBase64) {
+            perchRightImage = UIImage(data: data)
         }
         ballView.image = normalImage
         ballView.contentMode = .scaleAspectFit
@@ -535,23 +597,26 @@ final class MuseBallController: UIViewController {
         return !ballView.isHidden && ballView.frame.insetBy(dx: -6, dy: -6).contains(p)
     }
 
-    private func placeDockedPet() {
+    private func perchGeometry(side: Int) -> (image: UIImage?, frame: CGRect) {
+        let image = side == 1 ? perchLeftImage : perchRightImage
+        let height: CGFloat = 88
+        let aspect = (image?.size.width ?? 598) / max(1, image?.size.height ?? 1321)
+        let width = height * aspect
         let safe = safeBounds()
-        let y = max(safe.minY + ballSize.height / 2, min(hiddenY, safe.maxY - ballSize.height / 2))
-        hiddenY = y
-        let delta = ballSize.width * (dockedVisibleFraction - 0.5)
-        let x = hiddenSide == 1 ? safe.minX + delta : safe.maxX - delta
-        ballView.frame = CGRect(x: x - ballSize.width / 2, y: y - ballSize.height / 2, width: ballSize.width, height: ballSize.height)
-        ballView.image = hiddenSide == 1 ? normalImage : mirroredImage
+        let y = max(safe.minY + height / 2, min(hiddenY, safe.maxY - height / 2))
+        let x = side == 1 ? safe.minX + width / 2 : safe.maxX - width / 2
+        return (image, CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height))
+    }
+
+    private func placeDockedPet() {
+        let geo = perchGeometry(side: hiddenSide)
+        hiddenY = geo.frame.midY
+        ballView.frame = geo.frame
+        ballView.image = geo.image
     }
 
     private func layoutHotspot() {
-        let safe = safeBounds()
-        let width: CGFloat = 46
-        let height: CGFloat = 96
-        let y = max(safe.minY, min(hiddenY - height / 2, safe.maxY - height))
-        let x = hiddenSide == 1 ? safe.minX : safe.maxX - width
-        hotspotView.frame = CGRect(x: x, y: y, width: width, height: height)
+        hotspotView.frame = ballView.frame.insetBy(dx: -10, dy: -10)
     }
 
     private func scheduleIdleDock() {
@@ -624,11 +689,11 @@ final class MuseBallController: UIViewController {
     private func dock(side: Int, y: CGFloat, haptic: Bool) {
         idleTimer?.invalidate()
         idleTimer = nil
-        let safe = safeBounds()
-        let clampedY = max(safe.minY + ballSize.height / 2, min(y, safe.maxY - ballSize.height / 2))
-        hiddenY = clampedY
-        let delta = ballSize.width * (dockedVisibleFraction - 0.5)
-        let targetX = side == 1 ? safe.minX + delta : safe.maxX - delta
+        hiddenY = y
+        let geo = perchGeometry(side: side)
+        let targetFrame = geo.frame
+        let targetImage = geo.image
+        hiddenY = targetFrame.midY
         if haptic { MuseHaptic.light() }
         UIView.animate(
             withDuration: 0.26,
@@ -637,17 +702,18 @@ final class MuseBallController: UIViewController {
             initialSpringVelocity: 0.3,
             options: [.beginFromCurrentState, .allowUserInteraction]
         ) {
-            self.ballView.center = CGPoint(x: targetX, y: clampedY)
+            self.ballView.image = targetImage
+            self.ballView.frame = targetFrame
         } completion: { _ in
             self.hiddenSide = side
             self.placed = true
-            self.ballView.image = side == 1 ? self.normalImage : self.mirroredImage
+            self.ballView.image = targetImage
             self.ballView.isUserInteractionEnabled = false
             self.layoutHotspot()
             self.hotspotView.isHidden = false
             MuseConfig.ballHiddenSide = side
-            MuseConfig.ballHiddenY = Double(clampedY)
-            museLog("ball perched side=\(side) y=\(Int(clampedY))")
+            MuseConfig.ballHiddenY = Double(self.hiddenY)
+            museLog("ball perched side=\(side) y=\(Int(self.hiddenY))")
         }
     }
 
