@@ -89,10 +89,26 @@ final class MuseNavigationDelegate: NSObject, NavigationDelegate {
 }
 
 @MainActor
+final class MusePermissionDelegate: NSObject, PermissionEmbedderDelegate {
+    func permissionDelegate(decideContentPermission permission: ContentPermission, session: GeckoSession) async -> ContentPermission.Value {
+        museLog("permission content \(permission.permission?.rawValue ?? "unknown") uri=\(permission.uri)")
+        return .allow
+    }
+
+    func permissionDelegate(decideMediaPermission request: MediaPermissionRequest, session: GeckoSession) async -> Bool {
+        museLog("permission media audio=\(request.audioRequested) video=\(request.videoRequested) host=\(request.host)")
+        return true
+    }
+}
+
+@MainActor
 final class MuseWeb {
     static let shared = MuseWeb()
     private var session: GeckoSession?
     private var navDelegate: MuseNavigationDelegate?
+    private var permissionDelegateRef: MusePermissionDelegate?
+
+    var activeSession: GeckoSession? { session }
 
     func attach(to geckoView: GeckoView) -> GeckoSession {
         if let existing = session {
@@ -108,9 +124,12 @@ final class MuseWeb {
         )
         let newSession = GeckoSession(settings: settings)
         let delegate = MuseNavigationDelegate()
+        let permissionDelegate = MusePermissionDelegate()
         newSession.navigationDelegate = delegate
+        newSession.permissionDelegate = permissionDelegate
         newSession.open()
         navDelegate = delegate
+        permissionDelegateRef = permissionDelegate
         session = newSession
         geckoView.session = newSession
         newSession.setActive(true)
@@ -145,7 +164,7 @@ final class MuseSidebarView: UIView {
         addSubview(dim)
         panel.backgroundColor = .secondarySystemBackground
         panel.layer.cornerRadius = 18
-        panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        panel.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         panel.clipsToBounds = true
         addSubview(panel)
         titleLabel.text = "Muse 账号"
@@ -174,7 +193,7 @@ final class MuseSidebarView: UIView {
         super.layoutSubviews()
         dim.frame = bounds
         panelWidth = min(320, bounds.width * 0.82)
-        panel.frame = CGRect(x: bounds.width - panelWidth, y: 0, width: panelWidth, height: bounds.height)
+        panel.frame = CGRect(x: 0, y: 0, width: panelWidth, height: bounds.height)
         let top = max(safeAreaInsets.top, 24) + 16
         titleLabel.frame = CGRect(x: 20, y: top, width: panelWidth - 96, height: 30)
         closeButton.frame = CGRect(x: panelWidth - 76, y: top, width: 60, height: 30)
@@ -186,23 +205,33 @@ final class MuseSidebarView: UIView {
     @objc private func closeTapped() { onClose?() }
 
     func show(animated: Bool) {
-        isHidden = false
+        guard isHidden else { return }
         setNeedsLayout()
         layoutIfNeeded()
         dim.alpha = 0
-        panel.transform = CGAffineTransform(translationX: panelWidth, y: 0)
-        let duration = animated ? 0.25 : 0
-        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+        panel.transform = CGAffineTransform(translationX: -panelWidth, y: 0)
+        isHidden = false
+        UIView.animate(
+            withDuration: animated ? 0.30 : 0,
+            delay: 0,
+            usingSpringWithDamping: 0.9,
+            initialSpringVelocity: 0.2,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
             self.dim.alpha = 1
             self.panel.transform = .identity
         }
     }
 
     func hide(animated: Bool) {
-        let duration = animated ? 0.2 : 0
-        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
+        guard !isHidden else { return }
+        UIView.animate(
+            withDuration: animated ? 0.24 : 0,
+            delay: 0,
+            options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
+        ) {
             self.dim.alpha = 0
-            self.panel.transform = CGAffineTransform(translationX: self.panelWidth, y: 0)
+            self.panel.transform = CGAffineTransform(translationX: -self.panelWidth, y: 0)
         } completion: { _ in
             self.isHidden = true
             self.dim.alpha = 1
@@ -214,21 +243,35 @@ final class MuseSidebarView: UIView {
 @MainActor
 final class MusePageController: UIViewController {
     private let geckoView = GeckoView()
+    private let webClip = UIView()
     private let sidebar = MuseSidebarView()
     private var didAttach = false
     private(set) var isSidebarVisible = false
+    private var focusedInputOffset: CGFloat = 0
+    private var keyboardLayoutTask: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .secondarySystemBackground
+
+        webClip.translatesAutoresizingMaskIntoConstraints = false
+        webClip.backgroundColor = .secondarySystemBackground
+        webClip.clipsToBounds = true
+        view.addSubview(webClip)
+
         geckoView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(geckoView)
+        webClip.addSubview(geckoView)
         NSLayoutConstraint.activate([
-            geckoView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            geckoView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            geckoView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            geckoView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            webClip.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            webClip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            webClip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            webClip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            geckoView.topAnchor.constraint(equalTo: webClip.topAnchor),
+            geckoView.bottomAnchor.constraint(equalTo: webClip.bottomAnchor),
+            geckoView.leadingAnchor.constraint(equalTo: webClip.leadingAnchor),
+            geckoView.trailingAnchor.constraint(equalTo: webClip.trailingAnchor),
         ])
+
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         sidebar.isHidden = true
         sidebar.onClose = { [weak self] in self?.closeSidebar(animated: true) }
@@ -239,6 +282,19 @@ final class MusePageController: UIViewController {
             sidebar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             sidebar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(keyboardWillChange(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(keyboardWillHide(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
     }
 
     func attachIfNeeded() {
@@ -249,6 +305,10 @@ final class MusePageController: UIViewController {
 
     func setForeground(_ active: Bool) {
         MuseWeb.shared.setActive(active)
+        if !active {
+            MuseWeb.shared.activeSession?.dismissSoftwareKeyboard()
+            resetFocusedInputRelocation(duration: 0, options: [])
+        }
     }
 
     func toggleSidebar() {
@@ -265,6 +325,80 @@ final class MusePageController: UIViewController {
         guard isSidebarVisible else { return }
         isSidebarVisible = false
         sidebar.hide(animated: animated)
+    }
+
+    @objc private func keyboardWillChange(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let frameValue = info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
+        let keyboardFrame = view.convert(frameValue.cgRectValue, from: UIScreen.main.coordinateSpace)
+        let overlap = max(0, view.bounds.maxY - keyboardFrame.minY)
+        let inset = max(0, overlap - view.safeAreaInsets.bottom)
+        let animation = keyboardAnimation(from: info)
+        if inset <= 0 {
+            resetFocusedInputRelocation(duration: animation.duration, options: animation.options)
+            return
+        }
+        relocateFocusedInput(keyboardFrame: keyboardFrame, duration: animation.duration, options: animation.options)
+    }
+
+    @objc private func keyboardWillHide(_ notification: Notification) {
+        let animation = keyboardAnimation(from: notification.userInfo)
+        resetFocusedInputRelocation(duration: animation.duration, options: animation.options)
+    }
+
+    private func keyboardAnimation(from info: [AnyHashable: Any]?) -> (duration: TimeInterval, options: UIView.AnimationOptions) {
+        let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let curveRaw = info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 7
+        return (duration, UIView.AnimationOptions(rawValue: curveRaw << 16))
+    }
+
+    private func relocateFocusedInput(keyboardFrame: CGRect, duration: TimeInterval, options: UIView.AnimationOptions) {
+        keyboardLayoutTask?.cancel()
+        keyboardLayoutTask = Task { @MainActor [weak self] in
+            guard let self, let session = MuseWeb.shared.activeSession else { return }
+            guard let metrics = await session.focusedInputMetrics() else {
+                self.resetFocusedInputRelocation(duration: duration, options: options)
+                return
+            }
+            if Task.isCancelled { return }
+            self.keyboardLayoutTask = nil
+
+            let base = self.view.convert(self.webClip.bounds, from: self.webClip)
+            let clearance: CGFloat = 12
+            let focusedInputBottom = base.minY + base.height * metrics.bottomRatio
+            let keyboardTop = keyboardFrame.minY
+            let maximumViewOffset = max(0, base.maxY - keyboardTop)
+            let visibleBottom = max(0, keyboardTop - clearance)
+            let elementOffset = max(0, focusedInputBottom - visibleBottom)
+            let caretLimit = metrics.caretTop.map { max(0, base.minY + $0 - clearance) }
+            let newOffset = min(elementOffset, maximumViewOffset, caretLimit ?? maximumViewOffset)
+            guard abs(newOffset - self.focusedInputOffset) > 0.5 else { return }
+            self.focusedInputOffset = newOffset
+            self.animateFocusedInput(duration: duration, options: options)
+        }
+    }
+
+    private func resetFocusedInputRelocation(duration: TimeInterval, options: UIView.AnimationOptions) {
+        keyboardLayoutTask?.cancel()
+        keyboardLayoutTask = nil
+        guard focusedInputOffset != 0 else { return }
+        focusedInputOffset = 0
+        animateFocusedInput(duration: duration, options: options)
+    }
+
+    private func animateFocusedInput(duration: TimeInterval, options: UIView.AnimationOptions) {
+        let transform = CGAffineTransform(translationX: 0, y: -focusedInputOffset)
+        guard duration > 0 else {
+            geckoView.transform = transform
+            return
+        }
+        UIView.animate(
+            withDuration: duration,
+            delay: 0,
+            options: [options, .beginFromCurrentState, .allowUserInteraction]
+        ) {
+            self.geckoView.transform = transform
+        }
     }
 }
 
@@ -285,27 +419,38 @@ final class MuseBallController: UIViewController {
 
     private let ballView = UIImageView()
     private let hotspotView = UIView()
-    private let ballSize = CGSize(width: 72, height: 86)
+    private let ballSize = CGSize(width: 44, height: 52)
+    private let dockedVisibleFraction: CGFloat = 0.58
+    private var normalImage: UIImage?
+    private var mirroredImage: UIImage?
     private var placed = false
     private var hiddenSide = 0
     private var hiddenY: CGFloat = 0
+    private var idleTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
 
-        if let data = Data(base64Encoded: museIconBase64) {
-            ballView.image = UIImage(data: data)
+        if let data = Data(base64Encoded: museIconBase64), let image = UIImage(data: data) {
+            normalImage = image
+            if let cg = image.cgImage {
+                mirroredImage = UIImage(cgImage: cg, scale: image.scale, orientation: .upMirrored)
+            } else {
+                mirroredImage = image
+            }
         }
+        ballView.image = normalImage
         ballView.contentMode = .scaleAspectFit
         ballView.isUserInteractionEnabled = true
         ballView.isAccessibilityElement = true
         ballView.accessibilityLabel = "Muse 悬浮球"
         ballView.layer.shadowColor = UIColor.black.cgColor
-        ballView.layer.shadowOpacity = 0.25
-        ballView.layer.shadowRadius = 8
-        ballView.layer.shadowOffset = CGSize(width: 0, height: 3)
+        ballView.layer.shadowOpacity = 0.22
+        ballView.layer.shadowRadius = 5
+        ballView.layer.shadowOffset = CGSize(width: 0, height: 2)
         ballView.isHidden = true
+        ballView.frame = CGRect(origin: .zero, size: ballSize)
         view.addSubview(ballView)
 
         hotspotView.backgroundColor = .clear
@@ -329,16 +474,26 @@ final class MuseBallController: UIViewController {
 
         hiddenSide = MuseConfig.ballHiddenSide
         hiddenY = CGFloat(MuseConfig.ballHiddenY ?? Double(UIScreen.main.bounds.height * 0.45))
+        if hiddenSide == 0 {
+            scheduleIdleDock()
+        }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if hiddenSide != 0 {
-            ballView.isHidden = true
+            ballView.isHidden = false
+            ballView.alpha = 1
+            ballView.transform = .identity
+            ballView.isUserInteractionEnabled = false
+            placeDockedPet()
             layoutHotspot()
             hotspotView.isHidden = false
             return
         }
+        hotspotView.isHidden = true
+        ballView.isUserInteractionEnabled = true
+        ballView.image = normalImage
         if !placed {
             placed = true
             let safe = safeBounds()
@@ -346,11 +501,9 @@ final class MuseBallController: UIViewController {
             let y = MuseConfig.ballY.map { CGFloat($0) } ?? (safe.minY + safe.height * 0.45)
             ballView.frame = CGRect(x: x - ballSize.width / 2, y: y - ballSize.height / 2, width: ballSize.width, height: ballSize.height)
             hiddenY = y
-            clampBall()
             ballView.isHidden = false
-        } else {
-            clampBall()
         }
+        clampBall()
     }
 
     private func safeBounds() -> CGRect {
@@ -377,23 +530,55 @@ final class MuseBallController: UIViewController {
     func acceptsTouch(atWindowPoint point: CGPoint) -> Bool {
         let p = view.convert(point, from: nil)
         if hiddenSide != 0 {
-            return !hotspotView.isHidden && hotspotView.frame.insetBy(dx: -8, dy: -8).contains(p)
+            return !hotspotView.isHidden && hotspotView.frame.insetBy(dx: -6, dy: -6).contains(p)
         }
-        return !ballView.isHidden && ballView.frame.insetBy(dx: -4, dy: -4).contains(p)
+        return !ballView.isHidden && ballView.frame.insetBy(dx: -6, dy: -6).contains(p)
+    }
+
+    private func placeDockedPet() {
+        let safe = safeBounds()
+        let y = max(safe.minY + ballSize.height / 2, min(hiddenY, safe.maxY - ballSize.height / 2))
+        hiddenY = y
+        let delta = ballSize.width * (dockedVisibleFraction - 0.5)
+        let x = hiddenSide == 1 ? safe.minX + delta : safe.maxX - delta
+        ballView.frame = CGRect(x: x - ballSize.width / 2, y: y - ballSize.height / 2, width: ballSize.width, height: ballSize.height)
+        ballView.image = hiddenSide == 1 ? normalImage : mirroredImage
     }
 
     private func layoutHotspot() {
         let safe = safeBounds()
-        let width: CGFloat = 34
+        let width: CGFloat = 46
         let height: CGFloat = 96
         let y = max(safe.minY, min(hiddenY - height / 2, safe.maxY - height))
         let x = hiddenSide == 1 ? safe.minX : safe.maxX - width
         hotspotView.frame = CGRect(x: x, y: y, width: width, height: height)
     }
 
+    private func scheduleIdleDock() {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        guard hiddenSide == 0 else { return }
+        idleTimer = Timer.scheduledTimer(
+            timeInterval: 6.0,
+            target: self,
+            selector: #selector(idleTimerFired),
+            userInfo: nil,
+            repeats: false
+        )
+    }
+
+    @objc private func idleTimerFired() {
+        guard hiddenSide == 0, !ballView.isHidden else { return }
+        let safe = safeBounds()
+        let side = ballView.center.x < safe.midX ? 1 : 2
+        museLog("auto perch side=\(side)")
+        dock(side: side, y: ballView.center.y, haptic: false)
+    }
+
     @objc private func onTap(_ gesture: UITapGestureRecognizer) {
         guard hiddenSide == 0 else { return }
         MuseHaptic.light()
+        scheduleIdleDock()
         museLog("ball tap")
         onTapBall?()
     }
@@ -401,12 +586,17 @@ final class MuseBallController: UIViewController {
     @objc private func onLongPress(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began, hiddenSide == 0 else { return }
         MuseHaptic.medium()
+        scheduleIdleDock()
         museLog("ball long press")
         onLongPressBall?()
     }
 
     @objc private func onPan(_ gesture: UIPanGestureRecognizer) {
         guard hiddenSide == 0 else { return }
+        if gesture.state == .began {
+            idleTimer?.invalidate()
+            idleTimer = nil
+        }
         let translation = gesture.translation(in: view)
         ballView.center = CGPoint(x: ballView.center.x + translation.x, y: ballView.center.y + translation.y)
         gesture.setTranslation(.zero, in: view)
@@ -423,55 +613,72 @@ final class MuseBallController: UIViewController {
                 side = 2
             }
             if side != 0 && gesture.state == .ended {
-                dock(side: side, y: center.y)
+                dock(side: side, y: center.y, haptic: true)
             } else {
                 saveBallPosition()
+                scheduleIdleDock()
             }
         }
     }
 
-    private func dock(side: Int, y: CGFloat) {
+    private func dock(side: Int, y: CGFloat, haptic: Bool) {
+        idleTimer?.invalidate()
+        idleTimer = nil
         let safe = safeBounds()
         let clampedY = max(safe.minY + ballSize.height / 2, min(y, safe.maxY - ballSize.height / 2))
         hiddenY = clampedY
-        let targetX = side == 1 ? safe.minX + ballSize.width / 2 - 6 : safe.maxX - ballSize.width / 2 + 6
-        MuseHaptic.light()
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+        let delta = ballSize.width * (dockedVisibleFraction - 0.5)
+        let targetX = side == 1 ? safe.minX + delta : safe.maxX - delta
+        if haptic { MuseHaptic.light() }
+        UIView.animate(
+            withDuration: 0.26,
+            delay: 0,
+            usingSpringWithDamping: 0.82,
+            initialSpringVelocity: 0.3,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
             self.ballView.center = CGPoint(x: targetX, y: clampedY)
-            self.ballView.alpha = 0
-            self.ballView.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
         } completion: { _ in
-            self.ballView.isHidden = true
-            self.ballView.alpha = 1
-            self.ballView.transform = .identity
             self.hiddenSide = side
+            self.placed = true
+            self.ballView.image = side == 1 ? self.normalImage : self.mirroredImage
+            self.ballView.isUserInteractionEnabled = false
             self.layoutHotspot()
             self.hotspotView.isHidden = false
             MuseConfig.ballHiddenSide = side
             MuseConfig.ballHiddenY = Double(clampedY)
-            museLog("ball docked side=\(side) y=\(Int(clampedY))")
+            museLog("ball perched side=\(side) y=\(Int(clampedY))")
         }
     }
 
     @objc private func onHotspotTap(_ gesture: UITapGestureRecognizer) {
         guard hiddenSide != 0 else { return }
         MuseHaptic.light()
+        idleTimer?.invalidate()
+        idleTimer = nil
         hotspotView.isHidden = true
         let side = hiddenSide
         let safe = safeBounds()
-        let x = side == 1 ? safe.minX + ballSize.width / 2 + 8 : safe.maxX - ballSize.width / 2 - 8
-        ballView.center = CGPoint(x: x, y: hiddenY)
-        ballView.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-        ballView.alpha = 0
-        ballView.isHidden = false
+        let x = side == 1 ? safe.minX + ballSize.width / 2 + 10 : safe.maxX - ballSize.width / 2 - 10
+        ballView.isUserInteractionEnabled = true
+        ballView.image = normalImage
+        ballView.frame = CGRect(x: x - ballSize.width / 2, y: hiddenY - ballSize.height / 2, width: ballSize.width, height: ballSize.height)
+        ballView.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
         hiddenSide = 0
+        placed = true
         MuseConfig.ballHiddenSide = 0
-        UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.ballView.alpha = 1
+        UIView.animate(
+            withDuration: 0.26,
+            delay: 0,
+            usingSpringWithDamping: 0.78,
+            initialSpringVelocity: 0.4,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
             self.ballView.transform = .identity
         } completion: { _ in
             self.saveBallPosition()
         }
+        scheduleIdleDock()
         museLog("ball restored from side=\(side)")
     }
 }
@@ -516,7 +723,7 @@ final class MuseRuntime: NSObject {
         let pageVC = MusePageController()
         pageWindow.rootViewController = pageVC
         pageWindow.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
-        pageWindow.backgroundColor = .systemBackground
+        pageWindow.backgroundColor = .secondarySystemBackground
         pageWindow.isHidden = true
         museWindow = pageWindow
         museVC = pageVC
