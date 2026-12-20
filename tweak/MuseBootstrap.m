@@ -2,7 +2,7 @@
 #import <objc/message.h>
 #import <dispatch/dispatch.h>
 
-__attribute__((constructor)) static void muse_tweak_ctor(void) {
+__attribute__((constructor)) void muse_tweak_ctor(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         Class cls = NSClassFromString(@"MuseTweakEntry");
         if (!cls) {

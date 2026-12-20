@@ -43,10 +43,10 @@ xcrun --sdk iphoneos swiftc \
   -framework GeckoView -framework UIKit -framework Foundation \
   -Xlinker -undefined -Xlinker dynamic_lookup \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+  -Xlinker "$BUILD_DIR/MuseBootstrap.o" \
   -emit-library -o "$OUT/MuseFloating.dylib" \
   "$ROOT/tweak/MuseTweak.swift" \
-  "$ROOT/tweak/MuseIconData.swift" \
-  "$BUILD_DIR/MuseBootstrap.o"
+  "$ROOT/tweak/MuseIconData.swift"
 
 ldid -S "$OUT/MuseFloating.dylib"
 cp "$ROOT/tweak/MuseFloating.plist" "$OUT/MuseFloating.plist"
