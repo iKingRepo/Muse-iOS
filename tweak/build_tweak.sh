@@ -18,12 +18,28 @@ xcrun --sdk iphoneos clang \
   -c "$ROOT/tweak/MuseBootstrap.m" \
   -o "$BUILD_DIR/MuseBootstrap.o"
 
+GECKO_DIST="$ROOT/engine/firefox/obj-aarch64-apple-ios/dist"
+XCC_INCLUDES=(
+  -Xcc -I"$ROOT/browser/Helper"
+  -Xcc -I"$ROOT/browser/GeckoView"
+  -Xcc -I"$ROOT/browser/GeckoView/Runtime"
+  -Xcc -I"$ROOT/browser/GeckoView/Support"
+  -Xcc -I"$ROOT/browser/GeckoView/View"
+  -Xcc -I"$ROOT/browser/Reynard/Bridging"
+  -Xcc -I"$ROOT/browser/Reynard/JIT"
+  -Xcc -I"$ROOT/browser/Reynard/Shared"
+  -Xcc -I"$GECKO_DIST/include"
+  -Xcc -I"$GECKO_DIST/include/GeckoView"
+  -Xcc -F"$FW_DIR"
+)
+
 xcrun --sdk iphoneos swiftc \
   -target arm64-apple-ios15.0 \
   -sdk "$SDK" \
   -swift-version 5 \
   -O \
   -F "$FW_DIR" \
+  "${XCC_INCLUDES[@]}" \
   -framework GeckoView -framework UIKit -framework Foundation \
   -Xlinker -undefined -Xlinker dynamic_lookup \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks \
