@@ -9,6 +9,10 @@ on:
       variant:
         required: true
         type: string
+      gecko_cache_key:
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -65,7 +69,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/gecko-dist.tar
-          key: gecko-dist-${{ github.run_id }}-${{ inputs.variant }}
+          key: ${{ inputs.gecko_cache_key || format('gecko-dist-{0}-{1}', github.run_id, inputs.variant) }}
           fail-on-cache-miss: true
 
       - name: Extract Gecko dist

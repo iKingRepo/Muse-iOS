@@ -27,10 +27,10 @@ final class SessionSettingsManager {
         let languageSetting = language.setting()
         #if MUSE_APP
         let sessionContextId: String? = "gvctx6d75736531"
-        let unsafeSessionContextId: Int? = 1
+        let unsafeSessionContextId: String? = "muse1"
         #else
         let sessionContextId: String? = nil
-        let unsafeSessionContextId: Int? = nil
+        let unsafeSessionContextId: String? = nil
         #endif
         guard let url else {
             return GeckoSessionSettings(

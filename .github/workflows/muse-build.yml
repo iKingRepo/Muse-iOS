@@ -2,6 +2,11 @@ name: Build Muse Gecko
 
 on:
   workflow_dispatch:
+    inputs:
+      gecko_cache_key:
+        description: Existing gecko-dist cache key to reuse (skips Gecko compile)
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -9,6 +14,7 @@ permissions:
 jobs:
   gecko-standard-1:
     name: Build Gecko (1/3)
+    if: ${{ inputs.gecko_cache_key == '' }}
     uses: ./.github/workflows/build-gecko.yml
     with:
       checkout_ref: ${{ github.sha }}
@@ -17,7 +23,7 @@ jobs:
   gecko-standard-2:
     name: Build Gecko (2/3)
     needs: gecko-standard-1
-    if: ${{ needs.gecko-standard-1.outputs.checkpoint != '' }}
+    if: ${{ inputs.gecko_cache_key == '' && needs.gecko-standard-1.outputs.checkpoint != '' }}
     uses: ./.github/workflows/build-gecko.yml
     with:
       checkout_ref: ${{ github.sha }}
@@ -27,7 +33,7 @@ jobs:
   gecko-standard-3:
     name: Build Gecko (3/3)
     needs: gecko-standard-2
-    if: ${{ needs.gecko-standard-2.outputs.checkpoint != '' }}
+    if: ${{ inputs.gecko_cache_key == '' && needs.gecko-standard-2.outputs.checkpoint != '' }}
     uses: ./.github/workflows/build-gecko.yml
     with:
       checkout_ref: ${{ github.sha }}
@@ -43,6 +49,7 @@ jobs:
     with:
       checkout_ref: ${{ github.sha }}
       variant: standard
+      gecko_cache_key: ${{ inputs.gecko_cache_key }}
 
   publish:
     name: Publish build asset
