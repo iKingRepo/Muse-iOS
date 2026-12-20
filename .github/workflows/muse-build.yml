@@ -54,6 +54,7 @@ jobs:
   publish:
     name: Publish build asset
     needs: app-standard
+    if: ${{ !cancelled() && needs.app-standard.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
