@@ -48,6 +48,11 @@ xcrun --sdk iphoneos swiftc \
   "$ROOT/tweak/MuseTweak.swift" \
   "$ROOT/tweak/MuseIconData.swift"
 
+xcrun install_name_tool \
+  -change /usr/lib/swift/libswift_Concurrency.dylib \
+  @rpath/libswift_Concurrency.dylib \
+  "$OUT/MuseFloating.dylib"
+
 ldid -S "$OUT/MuseFloating.dylib"
 cp "$ROOT/tweak/MuseFloating.plist" "$OUT/MuseFloating.plist"
 ls -la "$OUT"
