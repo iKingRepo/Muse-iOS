@@ -1,0 +1,121 @@
+name: Build Muse Swift tweak
+
+on:
+  workflow_dispatch:
+    inputs:
+      gecko_cache_key:
+        description: Existing gecko-dist cache key to reuse
+        required: true
+        default: gecko-dist-50611336221-standard
+
+permissions:
+  contents: read
+
+jobs:
+  tweak:
+    name: Build MuseFloating.dylib (Swift tweak)
+    runs-on: xcode-27
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Install Rust for iOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Hash dependency toolchain for cache
+        id: toolchain
+        run: |
+          hash=$({
+            rustc -Vv
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-build-version
+          } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            browser/Reynard/ThirdParty/idevice/libidevice_ffi.a
+            browser/Reynard/ThirdParty/ZIPFoundation/libZIPFoundation.a
+            browser/Reynard/ThirdParty/ZIPFoundation/ZIPFoundation.swiftmodule
+          key: app-deps-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('tools/development/build-deps.sh') }}
+
+      - name: Compile third-party dependencies
+        if: ${{ steps.deps.outputs.cache-hit != 'true' }}
+        run: ./tools/development/build-deps.sh
+
+      - name: Restore Gecko dist
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gecko-dist.tar
+          key: ${{ inputs.gecko_cache_key }}
+          fail-on-cache-miss: true
+
+      - name: Extract Gecko dist
+        run: tar -xpf "$RUNNER_TEMP/gecko-dist.tar"
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build Muse archive
+        run: ./tools/release/build-app.sh --no-signing
+
+      - name: Locate GeckoView.framework with Swift module
+        run: |
+          set -euo pipefail
+          FW="$(find "$HOME/Library/Developer/Xcode/DerivedData" -type d -path '*/Build/Products/Release-iphoneos/GeckoView.framework' | head -n 1 || true)"
+          echo "found framework: $FW"
+          if [ -z "$FW" ] || [ ! -d "$FW/Modules" ]; then
+            echo "GeckoView.framework with Modules not found; building GeckoView target directly"
+            mkdir -p dist
+            cp browser/Configuration/Reynard.xcconfig dist/Reynard.xcconfig
+            build_sha="$(git rev-parse HEAD | cut -c1-7)"
+            sed -i '' -E -e "s|^CURRENT_BUILD = .*|CURRENT_BUILD = ${build_sha}|" dist/Reynard.xcconfig
+            xcodebuild build \
+              -project browser/Reynard.xcodeproj \
+              -target GeckoView \
+              -sdk iphoneos \
+              -arch arm64 \
+              -configuration Release \
+              -xcconfig dist/Reynard.xcconfig \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              PROVISIONING_PROFILE_SPECIFIER="" || true
+            FW="$(find "$HOME/Library/Developer/Xcode/DerivedData" "$PWD" -type d -path '*/Release-iphoneos/GeckoView.framework' | head -n 1 || true)"
+          fi
+          test -n "$FW"
+          ls -la "$FW"
+          ls -la "$FW/Modules" || true
+          echo "GECKOVIEW_FW=$FW" >> "$GITHUB_ENV"
+
+      - name: Build Swift tweak
+        run: |
+          set -euo pipefail
+          bash tweak/build_tweak.sh "$GECKOVIEW_FW" "$RUNNER_TEMP/tweak-out"
+          shasum -a 256 "$RUNNER_TEMP/tweak-out/MuseFloating.dylib"
+
+      - name: Upload tweak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MuseFloating
+          path: |
+            ${{ runner.temp }}/tweak-out/MuseFloating.dylib
+            ${{ runner.temp }}/tweak-out/MuseFloating.plist
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

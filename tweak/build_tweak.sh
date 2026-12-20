@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+
+FW="${1:?GeckoView.framework path required}"
+OUT="${2:-dist-tweak}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+FW_DIR="$(dirname "$FW")"
+BUILD_DIR="$ROOT/build-tweak"
+
+mkdir -p "$BUILD_DIR" "$OUT"
+
+xcrun --sdk iphoneos clang \
+  -arch arm64 \
+  -miphoneos-version-min=15.0 \
+  -isysroot "$SDK" \
+  -fobjc-arc \
+  -c "$ROOT/tweak/MuseBootstrap.m" \
+  -o "$BUILD_DIR/MuseBootstrap.o"
+
+xcrun --sdk iphoneos swiftc \
+  -target arm64-apple-ios15.0 \
+  -sdk "$SDK" \
+  -swift-version 5 \
+  -O \
+  -F "$FW_DIR" \
+  -framework GeckoView -framework UIKit -framework Foundation \
+  -Xlinker -undefined -Xlinker dynamic_lookup \
+  -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+  -emit-library -o "$OUT/MuseFloating.dylib" \
+  "$ROOT/tweak/MuseTweak.swift" \
+  "$ROOT/tweak/MuseIconData.swift" \
+  "$BUILD_DIR/MuseBootstrap.o"
+
+ldid -S "$OUT/MuseFloating.dylib"
+cp "$ROOT/tweak/MuseFloating.plist" "$OUT/MuseFloating.plist"
+ls -la "$OUT"
+file "$OUT/MuseFloating.dylib" || true
