@@ -4,6 +4,18 @@ import UIKit
 import GeckoView
 
 @MainActor
+private final class MuseUploadSourceMenuController: UIAlertController {
+    var onDismissed: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        let handler = onDismissed
+        onDismissed = nil
+        DispatchQueue.main.async { handler?() }
+    }
+}
+
+@MainActor
 final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIAdaptivePresentationControllerDelegate {
     private weak var pageController: MusePageController?
     private var continuation: CheckedContinuation<PromptResponse?, Never>?
@@ -18,6 +30,7 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
     private var allowsMultiple = false
     private var acceptedMedia: AcceptedMedia = .mixed
     private var captureMode = 0
+    private var followupPicker: (@MainActor (MuseUploadPromptDelegate) -> Void)?
     private var stagingDirectory: URL?
     private var isCompleting = false
 
@@ -116,41 +129,48 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
             finish(nil)
             return
         }
-        let alert = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        let alert = MuseUploadSourceMenuController(title: nil, message: nil, preferredStyle: .actionSheet)
         alert.addAction(UIAlertAction(title: "照片图库", style: .default) { [weak self] _ in
-            self?.launchFollowupPicker { $0.presentPhotos() }
+            self?.queueFollowupPicker { $0.presentPhotos() }
         })
         let camera = UIAlertAction(title: cameraTitle, style: .default) { [weak self] _ in
-            self?.launchFollowupPicker { $0.presentCamera() }
+            self?.queueFollowupPicker { $0.presentCamera() }
         }
         camera.isEnabled = cameraAvailable
         alert.addAction(camera)
         alert.addAction(UIAlertAction(title: "选择文件", style: .default) { [weak self] _ in
-            self?.launchFollowupPicker { $0.presentDocuments() }
+            self?.queueFollowupPicker { $0.presentDocuments() }
         })
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
-            self?.finish(nil)
-        })
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         if let popover = alert.popoverPresentationController {
             popover.sourceView = view
             popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
             popover.permittedArrowDirections = []
         }
+        alert.onDismissed = { [weak self] in self?.sourceMenuDidDismiss() }
         presentedController = alert
         host.present(alert, animated: true)
-        alert.presentationController?.delegate = self
-        museLog("upload source menu presented host=\(type(of: host))")
+        museLog("upload source menu presenting host=\(type(of: host))")
     }
 
-    private func launchFollowupPicker(_ action: @escaping @MainActor (MuseUploadPromptDelegate) -> Void) {
-        isCompleting = true
-        presentedController?.dismiss(animated: true) { [weak self] in
-            DispatchQueue.main.async {
+    private func queueFollowupPicker(_ action: @escaping @MainActor (MuseUploadPromptDelegate) -> Void) {
+        followupPicker = action
+        museLog("upload source selected; waiting for menu dismissal")
+    }
+
+    private func sourceMenuDidDismiss() {
+        presentedController = nil
+        guard continuation != nil else { return }
+        if let action = followupPicker {
+            followupPicker = nil
+            DispatchQueue.main.async { [weak self] in
                 guard let self, self.continuation != nil else { return }
-                self.presentedController = nil
-                self.isCompleting = false
+                museLog("upload source menu dismissed; presenting picker")
                 action(self)
             }
+        } else {
+            museLog("upload source menu dismissed; cancel")
+            finish(nil)
         }
     }
 
@@ -317,7 +337,7 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        guard !isCompleting else { return }
+        guard !isCompleting, !(presentationController.presentedViewController is MuseUploadSourceMenuController) else { return }
         finish(nil)
     }
 
