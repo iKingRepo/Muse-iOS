@@ -82,7 +82,7 @@ jobs:
           assert text.count(remote) == 1
           assert text.count(marker) == 1
           assert text.index(marker) < text.index(remote)
-          assert text.count('const museMatch = /^muse([0-9a-f]+)-[0-9a-f]{32}$/.exec(window.name);') == 1
+          assert text.count('const museMatch = /^muse([0-9a-fA-F]+)-[0-9a-fA-F]{32}$/.exec(window.name);') == 1
           assert text.count('const browser = createBrowser(museSettings);') == 1
           print('account handoff and context attribute verified before createBrowser remote')
           PY

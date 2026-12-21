@@ -13,14 +13,14 @@ import sys
 REMOTE = '  browser.setAttribute("remote", "true");\n'
 ATTR_MARKER = 'browser.setAttribute("geckoViewSessionContextId", settings.sessionContextId);'
 INIT_ANCHOR = "    const browser = createBrowser(this.settings);\n"
-INIT_MARKER = "const museMatch = /^muse([0-9a-f]+)-[0-9a-f]{32}$/.exec(window.name);"
+INIT_MARKER = "const museMatch = /^muse([0-9a-fA-F]+)-[0-9a-fA-F]{32}$/.exec(window.name);"
 
 INIT_BLOCK = '''    let museSettings = this.settings;
     if (window.name) {
-      const museMatch = /^muse([0-9a-f]+)-[0-9a-f]{32}$/.exec(window.name);
+      const museMatch = /^muse([0-9a-fA-F]+)-[0-9a-fA-F]{32}$/.exec(window.name);
       if (museMatch) {
         museSettings = Object.assign({}, this.settings, {
-          sessionContextId: "gvctx" + museMatch[1],
+          sessionContextId: ("gvctx" + museMatch[1]).toLowerCase(),
         });
       }
     }
