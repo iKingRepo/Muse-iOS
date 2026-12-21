@@ -272,7 +272,9 @@ final class MuseWeb {
         newSession.permissionDelegate = permissionDelegate
         newSession.contentDelegate = contentDelegate
         newSession.progressDelegate = progressDelegate
-        newSession.open()
+        let museSessionId = "muse" + String(context.safe.dropFirst(5)) + "-" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        newSession.open(windowId: museSessionId)
+        museLog("session id=\(museSessionId)")
         // Enable GeckoViewPrompter only after the A1-stable open path.
         newSession.promptDelegate = uploadDelegate
         let bundle = MuseSessionBundle(
