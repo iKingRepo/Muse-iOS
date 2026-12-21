@@ -166,7 +166,6 @@ final class MuseSessionBundle {
     let permissionDelegate: MusePermissionDelegate
     let contentDelegate: MuseContentDelegate
     let progressDelegate: MuseProgressDelegate
-    let promptDelegate: MuseUploadPromptDelegate
     var lastUsed = Date()
     var lastBackgroundColor: UIColor?
 
@@ -176,8 +175,7 @@ final class MuseSessionBundle {
         navDelegate: MuseNavigationDelegate,
         permissionDelegate: MusePermissionDelegate,
         contentDelegate: MuseContentDelegate,
-        progressDelegate: MuseProgressDelegate,
-        promptDelegate: MuseUploadPromptDelegate
+        progressDelegate: MuseProgressDelegate
     ) {
         self.accountId = accountId
         self.session = session
@@ -267,22 +265,18 @@ final class MuseWeb {
         let permissionDelegate = MusePermissionDelegate()
         let contentDelegate = MuseContentDelegate()
         let progressDelegate = MuseProgressDelegate()
-        let promptDelegate = MuseUploadPromptDelegate()
         newSession.navigationDelegate = delegate
         newSession.permissionDelegate = permissionDelegate
         newSession.contentDelegate = contentDelegate
         newSession.progressDelegate = progressDelegate
-        newSession.promptDelegate = promptDelegate
         newSession.open()
-        museLog("session settings account=\(account.id) context=\(newSession.settings.sessionContextId ?? "nil") unsafe=\(newSession.settings.unsafeSessionContextId ?? "nil")")
         let bundle = MuseSessionBundle(
             accountId: account.id,
             session: newSession,
             navDelegate: delegate,
             permissionDelegate: permissionDelegate,
             contentDelegate: contentDelegate,
-            progressDelegate: progressDelegate,
-            promptDelegate: promptDelegate
+            progressDelegate: progressDelegate
         )
         bundles[account.id] = bundle
 
