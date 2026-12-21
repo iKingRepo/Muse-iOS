@@ -295,6 +295,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
 
         addCircle.backgroundColor = MuseTheme.blue.withAlphaComponent(0.16)
         addCircle.layer.cornerRadius = 18
+        addCircle.isUserInteractionEnabled = false
         addCard.addSubview(addCircle)
 
         addPlus.image = UIImage(
@@ -302,6 +303,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
         )
         addPlus.tintColor = MuseTheme.blue
+        addPlus.isUserInteractionEnabled = false
         addCard.addSubview(addPlus)
 
         addTitle.text = "添加 Muse 账号"
