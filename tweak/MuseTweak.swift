@@ -262,6 +262,7 @@ final class MuseWeb {
     func pageStopped(session: GeckoSession, success: Bool) {
         guard let bundle = bundles.values.first(where: { $0.session === session }) else { return }
         if !success { failedByAccount.insert(bundle.accountId) }
+        museLog("page stop account=\(bundle.accountId) success=\(success)")
         pageLoadingChanged(false, session: session)
         refreshLoginStates()
     }
@@ -298,6 +299,8 @@ final class MuseWeb {
         MuseLoginProbe.shared.probe(contexts: contexts) { [weak self] states in
             guard let self, generation == self.loginProbeGeneration else { return }
             self.loginStateByAccount = states
+            let summary = states.map { "\($0.key.prefix(8))=\($0.value)" }.sorted().joined(separator: ",")
+            museLog("login states \(summary)")
             self.onStatusChanged?()
         }
     }
@@ -957,6 +960,7 @@ final class MusePreloader {
 
     func accountSettled(_ accountId: String) {
         guard activeBatch.contains(accountId) else { return }
+        museLog("preload settled id=\(accountId.prefix(8))")
         activeBatch.remove(accountId)
         if activeBatch.isEmpty { finishBatch() }
     }
