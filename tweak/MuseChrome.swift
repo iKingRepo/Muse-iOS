@@ -440,7 +440,14 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         super.layoutSubviews()
         dim.frame = bounds
         panelWidth = min(274, bounds.width * 0.82)
+        let keepOffscreen = panel.layer.position.x < 0
         panel.frame = CGRect(x: 0, y: 0, width: panelWidth, height: bounds.height)
+        if keepOffscreen {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.layer.position = CGPoint(x: -panelWidth / 2, y: panel.layer.position.y)
+            CATransaction.commit()
+        }
 
         let top = safeAreaInsets.top + 14
         titleLabel.frame = CGRect(x: 16, y: top, width: panelWidth - 96, height: 28)
