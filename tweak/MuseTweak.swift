@@ -1215,12 +1215,13 @@ final class MuseBallController: UIViewController {
         if gesture.state == .began {
             idleTimer?.invalidate()
             idleTimer = nil
+            MuseHaptic.light()
             UIView.animate(
                 withDuration: 0.15,
                 delay: 0,
                 options: [.beginFromCurrentState, .allowUserInteraction]
             ) {
-                self.ballView.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
+                self.ballView.transform = CGAffineTransform(scaleX: 1.22, y: 1.22)
             }
         }
         let translation = gesture.translation(in: view)
