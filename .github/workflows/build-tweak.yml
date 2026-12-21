@@ -68,6 +68,21 @@ jobs:
       - name: Extract Gecko dist
         run: tar -xpf "$RUNNER_TEMP/gecko-dist.tar"
 
+      - name: Patch Gecko account-context initialization
+        run: |
+          set -euo pipefail
+          GECKO_JS="$PWD/engine/firefox/obj-aarch64-apple-ios/dist/bin/chrome/geckoview/content/geckoview.js"
+          test -f "$GECKO_JS"
+          python3 tweak/patch_geckoview_context.py "$GECKO_JS"
+          python3 - "$GECKO_JS" <<'PY'
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text()
+          marker = 'browser.setAttribute("geckoViewSessionContextId", settings.sessionContextId);'
+          assert marker in text
+          assert text.index(marker) < text.index('window.document.documentElement.appendChild(browser);')
+          print('context attribute verified before frame loader insertion')
+          PY
+
       - name: Install ldid
         run: brew install ldid
 

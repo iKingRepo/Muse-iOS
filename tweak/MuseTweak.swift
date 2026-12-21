@@ -1,6 +1,8 @@
 import UIKit
 import GeckoView
 import ImageIO
+import UniformTypeIdentifiers
+import PhotosUI
 
 private let kLaunchModeHome = 1
 private let kLaunchModeLast = 2
@@ -164,6 +166,7 @@ final class MuseSessionBundle {
     let permissionDelegate: MusePermissionDelegate
     let contentDelegate: MuseContentDelegate
     let progressDelegate: MuseProgressDelegate
+    let promptDelegate: MuseUploadPromptDelegate
     var lastUsed = Date()
     var lastBackgroundColor: UIColor?
 
@@ -173,7 +176,8 @@ final class MuseSessionBundle {
         navDelegate: MuseNavigationDelegate,
         permissionDelegate: MusePermissionDelegate,
         contentDelegate: MuseContentDelegate,
-        progressDelegate: MuseProgressDelegate
+        progressDelegate: MuseProgressDelegate,
+        promptDelegate: MuseUploadPromptDelegate
     ) {
         self.accountId = accountId
         self.session = session
@@ -181,6 +185,7 @@ final class MuseSessionBundle {
         self.permissionDelegate = permissionDelegate
         self.contentDelegate = contentDelegate
         self.progressDelegate = progressDelegate
+        self.promptDelegate = promptDelegate
     }
 }
 
@@ -256,24 +261,28 @@ final class MuseWeb {
             sessionContextId: context.safe,
             unsafeSessionContextId: context.raw
         )
-        museLog("ua=\(websiteMode.userAgentOverride ?? "default") account=\(account.id) context=\(context.safe)")
+        museLog("ua=\(websiteMode.userAgentOverride ?? "default") account=\(account.id) context=\(context.safe) unsafe=\(context.raw)")
         let newSession = GeckoSession(settings: settings)
         let delegate = MuseNavigationDelegate()
         let permissionDelegate = MusePermissionDelegate()
         let contentDelegate = MuseContentDelegate()
         let progressDelegate = MuseProgressDelegate()
+        let promptDelegate = MuseUploadPromptDelegate()
         newSession.navigationDelegate = delegate
         newSession.permissionDelegate = permissionDelegate
         newSession.contentDelegate = contentDelegate
         newSession.progressDelegate = progressDelegate
+        newSession.promptDelegate = promptDelegate
         newSession.open()
+        museLog("session settings account=\(account.id) context=\(newSession.settings.sessionContextId ?? "nil") unsafe=\(newSession.settings.unsafeSessionContextId ?? "nil")")
         let bundle = MuseSessionBundle(
             accountId: account.id,
             session: newSession,
             navDelegate: delegate,
             permissionDelegate: permissionDelegate,
             contentDelegate: contentDelegate,
-            progressDelegate: progressDelegate
+            progressDelegate: progressDelegate,
+            promptDelegate: promptDelegate
         )
         bundles[account.id] = bundle
 
@@ -352,7 +361,6 @@ func museMakeAnimatedImage(base64: String) -> UIImage? {
 
 @MainActor
 final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
-    private let rail = MuseRailView()
     private let geckoView = GeckoView()
     private let webClip = UIView()
     private let loadingOverlay = UIView()
@@ -372,18 +380,6 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         MuseAccountStore.shared.loadIfNeeded()
         view.backgroundColor = .systemBackground
 
-        rail.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(rail)
-        NSLayoutConstraint.activate([
-            rail.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            rail.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            rail.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            rail.widthAnchor.constraint(equalToConstant: 56),
-        ])
-        rail.onMenu = { [weak self] in self?.openSidebar() }
-        rail.onSelectAccount = { [weak self] id in self?.switchToAccount(id) }
-        rail.onAdd = { [weak self] in self?.addAccount() }
-
         webClip.translatesAutoresizingMaskIntoConstraints = false
         webClip.backgroundColor = .systemBackground
         webClip.clipsToBounds = true
@@ -394,7 +390,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         NSLayoutConstraint.activate([
             webClip.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             webClip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            webClip.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
+            webClip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             webClip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             geckoView.topAnchor.constraint(equalTo: webClip.topAnchor),
             geckoView.bottomAnchor.constraint(equalTo: webClip.bottomAnchor),
@@ -483,7 +479,6 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     func refreshChrome() {
         let store = MuseAccountStore.shared
         store.loadIfNeeded()
-        rail.configure(accounts: store.accounts, currentId: store.currentId)
         sidebar.configure(accounts: store.accounts, currentId: store.currentId)
     }
 
@@ -497,9 +492,6 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         var white: CGFloat = 1
         color.getWhite(&white, alpha: nil)
         let style: UIUserInterfaceStyle = white < 0.5 ? .dark : .light
-        if rail.overrideUserInterfaceStyle != style {
-            rail.overrideUserInterfaceStyle = style
-        }
         sidebar.applyBackgroundColor(color)
     }
 
@@ -789,6 +781,7 @@ final class MuseBallController: UIViewController {
     private var perchRightImage: UIImage?
     private var placed = false
     private var hiddenSide = 0
+    private var isDocking = false
     private var hiddenY: CGFloat = 0
     private var idleTimer: Timer?
 
@@ -846,6 +839,7 @@ final class MuseBallController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if isDocking { return }
         if hiddenSide != 0 {
             ballView.isHidden = false
             ballView.alpha = 1
@@ -908,8 +902,8 @@ final class MuseBallController: UIViewController {
         let safe = safeBounds()
         let fullBounds = view.bounds
         let y = max(safe.minY + height / 2, min(hiddenY, safe.maxY - height / 2))
-        let x = side == 1 ? fullBounds.minX + width / 2 : fullBounds.maxX - width / 2
-        return (image, CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height))
+        let x = side == 1 ? fullBounds.minX : fullBounds.maxX - width
+        return (image, CGRect(x: x, y: y - height / 2, width: width, height: height))
     }
 
     private func placeDockedPet() {
@@ -998,6 +992,8 @@ final class MuseBallController: UIViewController {
         let targetFrame = geo.frame
         let targetImage = geo.image
         hiddenY = targetFrame.midY
+        isDocking = true
+        hiddenSide = side
         if haptic { MuseHaptic.light() }
         UIView.animate(
             withDuration: 0.26,
@@ -1009,6 +1005,7 @@ final class MuseBallController: UIViewController {
             self.ballView.image = targetImage
             self.ballView.frame = targetFrame
         } completion: { _ in
+            self.isDocking = false
             self.hiddenSide = side
             self.placed = true
             self.ballView.image = targetImage
@@ -1017,7 +1014,7 @@ final class MuseBallController: UIViewController {
             self.hotspotView.isHidden = false
             MuseConfig.ballHiddenSide = side
             MuseConfig.ballHiddenY = Double(self.hiddenY)
-            museLog("ball perched side=\(side) y=\(Int(self.hiddenY)) x=\(Int(self.ballView.frame.minX))..\(Int(self.ballView.frame.maxX)) w=\(Int(self.view.bounds.width)) safeR=\(Int(self.view.safeAreaInsets.right))")
+            museLog("ball perched side=\(side) y=\(Int(self.hiddenY)) x=\(Int(self.ballView.frame.minX))..\(Int(self.ballView.frame.maxX)) w=\(Int(self.view.bounds.width)) ballW=\(Int(self.ballView.frame.width))")
         }
     }
 
@@ -1035,6 +1032,7 @@ final class MuseBallController: UIViewController {
         ballView.frame = CGRect(x: x - ballSize.width / 2, y: hiddenY - ballSize.height / 2, width: ballSize.width, height: ballSize.height)
         ballView.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
         hiddenSide = 0
+        isDocking = false
         placed = true
         MuseConfig.ballHiddenSide = 0
         UIView.animate(

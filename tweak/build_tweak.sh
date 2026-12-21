@@ -50,7 +50,8 @@ xcrun --sdk iphoneos swiftc \
   "$ROOT/tweak/MuseChrome.swift" \
   "$ROOT/tweak/MuseIconData.swift" \
   "$ROOT/tweak/MuseLoadingData.swift" \
-  "$ROOT/tweak/MuseSave.swift"
+  "$ROOT/tweak/MuseSave.swift" \
+  "$ROOT/tweak/MuseUpload.swift"
 
 xcrun install_name_tool \
   -change /usr/lib/swift/libswift_Concurrency.dylib \
