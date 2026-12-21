@@ -77,10 +77,12 @@ jobs:
           python3 - "$GECKO_JS" <<'PY'
           import pathlib, sys
           text = pathlib.Path(sys.argv[1]).read_text()
-          marker = 'browser.setAttribute("geckoViewSessionContextId", settings.sessionContextId);'
-          assert marker in text
-          assert text.index(marker) < text.index('window.document.documentElement.appendChild(browser);')
-          print('context attribute verified before frame loader insertion')
+          anchor = '  browser.setAttribute("remote", "true");\n'
+          marker = '  browser.setAttribute("geckoViewSessionContextId", settings.sessionContextId);'
+          assert text.count(anchor) == 1
+          assert text.count(marker) == 1
+          assert text.index(anchor) < text.index(marker) < text.index(anchor) + 700
+          print('context attribute verified immediately after createBrowser remote')
           PY
 
       - name: Install ldid

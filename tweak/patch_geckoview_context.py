@@ -24,11 +24,13 @@ def patch(path: pathlib.Path) -> None:
 '''
     text = text.replace(anchor, insertion, 1)
 
-    # Fail closed if the attribute is no longer before the DOM insertion point.
+    # Validate against the unique createBrowser anchor. The file contains
+    # unrelated appendChild(browser) calls, so a whole-file DOM comparison
+    # produces false failures.
+    anchor_at = text.index(anchor)
     attr_at = text.index(marker)
-    append_at = text.index("  window.document.documentElement.appendChild(browser);")
-    if attr_at >= append_at:
-        raise SystemExit("session context attribute is not before browser insertion")
+    if not (anchor_at < attr_at < anchor_at + len(insertion)):
+        raise SystemExit("session context attribute was not inserted after createBrowser remote")
     path.write_text(text, encoding="utf-8")
     print(f"patched early session context: {path}")
 
