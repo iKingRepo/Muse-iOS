@@ -28,6 +28,14 @@ enum MuseConfig {
     private static let defaults = UserDefaults(suiteName: "com.ikingrepo.musefloat") ?? .standard
     static let pageZoomLevel = 106
 
+    static var sessionLimit: Int {
+        get {
+            let value = defaults.integer(forKey: "sessionLimit")
+            return value > 0 ? value : 6
+        }
+        set { defaults.set(newValue, forKey: "sessionLimit") }
+    }
+
     static var launchMode: Int {
         get { defaults.object(forKey: "launchMode") as? Int ?? kLaunchModeHome }
         set { defaults.set(newValue, forKey: "launchMode") }
@@ -238,9 +246,6 @@ final class MuseWeb {
     func showAccount(_ account: MuseAccount, in geckoView: GeckoView) -> GeckoSession {
         if let existing = bundles[account.id] {
             existing.lastUsed = Date()
-            if let previousId = activeAccountIdValue, previousId != account.id {
-                bundles[previousId]?.session.setActive(false)
-            }
             activeAccountIdValue = account.id
             if geckoView.session !== existing.session {
                 geckoView.session = existing.session
@@ -288,9 +293,6 @@ final class MuseWeb {
         )
         bundles[account.id] = bundle
 
-        if let previousId = activeAccountIdValue, previousId != account.id {
-            bundles[previousId]?.session.setActive(false)
-        }
         activeAccountIdValue = account.id
         geckoView.session = newSession
         newSession.setActive(true)
@@ -303,7 +305,7 @@ final class MuseWeb {
     }
 
     private func evictIfNeeded(keeping accountId: String) {
-        let limit = 3
+        let limit = MuseConfig.sessionLimit
         while bundles.count > limit {
             let candidates = bundles.values
                 .filter { $0.accountId != accountId }
