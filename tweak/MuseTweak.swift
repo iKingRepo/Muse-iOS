@@ -98,6 +98,10 @@ final class MuseContentDelegate: NSObject, ContentDelegate {
     func onFirstContentfulPaint(session: GeckoSession) {
         MuseWeb.shared.pageLoadingChanged(false)
     }
+
+    func onExternalResponse(session: GeckoSession, response: WebResponse) {
+        MuseSaver.shared.handleExternalResponse(session: session, response: response)
+    }
 }
 
 @MainActor
@@ -161,6 +165,7 @@ final class MuseWeb {
     private var progressDelegateRef: MuseProgressDelegate?
     var onBackgroundColorChange: ((UIColor) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
+    weak var pageController: MusePageController?
 
     var activeSession: GeckoSession? { session }
 
@@ -277,6 +282,10 @@ final class MuseSidebarView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func applyBackgroundColor(_ color: UIColor) {
+        panel.backgroundColor = color
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         dim.frame = bounds
@@ -387,6 +396,7 @@ final class MusePageController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        MuseWeb.shared.pageController = self
         view.backgroundColor = .systemBackground
 
         webClip.translatesAutoresizingMaskIntoConstraints = false
@@ -423,8 +433,8 @@ final class MusePageController: UIViewController {
             loadingOverlay.trailingAnchor.constraint(equalTo: webClip.trailingAnchor),
             loadingImageView.centerXAnchor.constraint(equalTo: loadingOverlay.centerXAnchor),
             loadingImageView.centerYAnchor.constraint(equalTo: loadingOverlay.centerYAnchor),
-            loadingImageView.widthAnchor.constraint(equalToConstant: 80),
-            loadingImageView.heightAnchor.constraint(equalToConstant: 80),
+            loadingImageView.widthAnchor.constraint(equalToConstant: 72),
+            loadingImageView.heightAnchor.constraint(equalToConstant: 72),
         ])
 
         NotificationCenter.default.addObserver(
@@ -460,6 +470,7 @@ final class MusePageController: UIViewController {
         webClip.backgroundColor = color
         loadingOverlay.backgroundColor = color
         view.window?.backgroundColor = color
+        sidebarView?.applyBackgroundColor(color)
     }
 
     private func setLoading(_ loading: Bool) {
@@ -505,7 +516,7 @@ final class MusePageController: UIViewController {
     private func ensureSidebarWindow() -> MuseSidebarView? {
         if let existing = sidebarView { return existing }
         guard let scene = view.window?.windowScene else { return nil }
-        let window = UIWindow(windowScene: scene)
+        let window = MuseOverlayWindow(windowScene: scene)
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 2)
         window.backgroundColor = .clear
         window.isOpaque = false
@@ -513,6 +524,7 @@ final class MusePageController: UIViewController {
         host.view.backgroundColor = .clear
         let content = MuseSidebarView(frame: .zero)
         content.translatesAutoresizingMaskIntoConstraints = false
+        content.applyBackgroundColor(currentBackgroundColor)
         content.onClose = { [weak self] in self?.closeSidebar(animated: true) }
         content.onReload = { [weak self] in self?.reloadMuse() }
         content.onHidden = { [weak self] in self?.sidebarWindow?.isHidden = true }
@@ -634,7 +646,13 @@ final class MusePageController: UIViewController {
 }
 final class MusePageWindow: UIWindow {}
 
+final class MuseOverlayWindow: UIWindow {
+    override var canBecomeKey: Bool { false }
+}
+
 final class MuseBallWindow: UIWindow {
+    override var canBecomeKey: Bool { false }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let vc = rootViewController as? MuseBallController else { return nil }
         guard vc.acceptsTouch(atWindowPoint: point) else { return nil }
