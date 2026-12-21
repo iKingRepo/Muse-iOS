@@ -166,6 +166,7 @@ final class MuseSessionBundle {
     let permissionDelegate: MusePermissionDelegate
     let contentDelegate: MuseContentDelegate
     let progressDelegate: MuseProgressDelegate
+    let uploadDelegate: MuseUploadPromptDelegate
     var lastUsed = Date()
     var lastBackgroundColor: UIColor?
 
@@ -175,7 +176,8 @@ final class MuseSessionBundle {
         navDelegate: MuseNavigationDelegate,
         permissionDelegate: MusePermissionDelegate,
         contentDelegate: MuseContentDelegate,
-        progressDelegate: MuseProgressDelegate
+        progressDelegate: MuseProgressDelegate,
+        uploadDelegate: MuseUploadPromptDelegate
     ) {
         self.accountId = accountId
         self.session = session
@@ -183,6 +185,7 @@ final class MuseSessionBundle {
         self.permissionDelegate = permissionDelegate
         self.contentDelegate = contentDelegate
         self.progressDelegate = progressDelegate
+        self.uploadDelegate = uploadDelegate
     }
 }
 
@@ -264,18 +267,22 @@ final class MuseWeb {
         let permissionDelegate = MusePermissionDelegate()
         let contentDelegate = MuseContentDelegate()
         let progressDelegate = MuseProgressDelegate()
+        let uploadDelegate = MuseUploadPromptDelegate()
         newSession.navigationDelegate = delegate
         newSession.permissionDelegate = permissionDelegate
         newSession.contentDelegate = contentDelegate
         newSession.progressDelegate = progressDelegate
         newSession.open()
+        // Enable GeckoViewPrompter only after the A1-stable open path.
+        newSession.promptDelegate = uploadDelegate
         let bundle = MuseSessionBundle(
             accountId: account.id,
             session: newSession,
             navDelegate: delegate,
             permissionDelegate: permissionDelegate,
             contentDelegate: contentDelegate,
-            progressDelegate: progressDelegate
+            progressDelegate: progressDelegate,
+            uploadDelegate: uploadDelegate
         )
         bundles[account.id] = bundle
 

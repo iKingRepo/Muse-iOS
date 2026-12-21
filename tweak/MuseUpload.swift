@@ -4,15 +4,29 @@ import UIKit
 import GeckoView
 
 @MainActor
-final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIAdaptivePresentationControllerDelegate {
     private weak var pageController: MusePageController?
     private var continuation: CheckedContinuation<PromptResponse?, Never>?
     private weak var presentedController: UIViewController?
     private var activePromptId: String?
+    private enum AcceptedKind {
+        case image
+        case video
+        case audio
+        case any
+    }
+
     private var allowsMultiple = false
     private var acceptedMimeTypes: [String] = []
+    private var acceptedKind: AcceptedKind = .any
+    private var captureMode = 0
     private var stagingDirectory: URL?
     private var isCompleting = false
+
+    override init() {
+        super.init()
+        cleanupStaleStagingDirectories()
+    }
 
     func onPrompt(session: GeckoSession, request: PromptRequest) async -> PromptResponse? {
         guard case .file(let fileRequest) = request else { return nil }
@@ -30,8 +44,9 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
         activePromptId = fileRequest.id
         allowsMultiple = fileRequest.mode == "multiple"
         acceptedMimeTypes = fileRequest.mimeTypes
-        stagingDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MuseUpload", isDirectory: true)
+        acceptedKind = Self.resolveAcceptedKind(fileRequest.mimeTypes)
+        captureMode = fileRequest.capture
+        stagingDirectory = Self.stagingRoot
             .appendingPathComponent(fileRequest.id, isDirectory: true)
         isCompleting = false
 
@@ -39,7 +54,48 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
 
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
-            presentSourceMenu()
+            if captureMode != 0 && canUseCamera {
+                presentCamera()
+            } else {
+                presentSourceMenu()
+            }
+        }
+    }
+
+    private static let stagingRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MuseUpload", isDirectory: true)
+
+    private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "svg", "avif"]
+    private static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp"]
+    private static let audioExtensions: Set<String> = ["mp3", "wav", "m4a", "ogg", "aac", "flac", "opus", "webm"]
+
+    private static func resolveAcceptedKind(_ rawTypes: [String]) -> AcceptedKind {
+        let tokens = rawTypes.flatMap { $0.split(separator: ",") }
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return .any }
+        if tokens.contains("*/*") { return .any }
+        let allImage = tokens.allSatisfy { $0.hasPrefix("image/") || imageExtensions.contains($0.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+        let allVideo = tokens.allSatisfy { $0.hasPrefix("video/") || videoExtensions.contains($0.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+        let allAudio = tokens.allSatisfy { $0.hasPrefix("audio/") || audioExtensions.contains($0.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+        if allImage { return .image }
+        if allVideo { return .video }
+        if allAudio { return .audio }
+        return .any
+    }
+
+    private var canUseCamera: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera)
+            && (acceptedKind == .image || acceptedKind == .video || acceptedKind == .any)
+    }
+
+    private func cleanupStaleStagingDirectories() {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(at: Self.stagingRoot, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else { return }
+        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+        for url in entries {
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            if modified < cutoff { try? fm.removeItem(at: url) }
         }
     }
 
@@ -54,9 +110,16 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
             return
         }
         let alert = UIAlertController(title: "添加文件", message: nil, preferredStyle: .actionSheet)
-        alert.addAction(UIAlertAction(title: "照片图库", style: .default) { [weak self] _ in
-            self?.dismissMenuThen { $0.presentPhotos() }
-        })
+        if acceptedKind == .image || acceptedKind == .video || acceptedKind == .any {
+            alert.addAction(UIAlertAction(title: "照片图库", style: .default) { [weak self] _ in
+                self?.dismissMenuThen { $0.presentPhotos() }
+            })
+            if canUseCamera {
+                alert.addAction(UIAlertAction(title: "相机", style: .default) { [weak self] _ in
+                    self?.dismissMenuThen { $0.presentCamera() }
+                })
+            }
+        }
         alert.addAction(UIAlertAction(title: "浏览文件", style: .default) { [weak self] _ in
             self?.dismissMenuThen { $0.presentDocuments() }
         })
@@ -102,12 +165,46 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
     }
 
     private func photoFilter() -> PHPickerFilter {
-        let types = acceptedMimeTypes.map { $0.lowercased() }
-        let wantsImage = types.isEmpty || types.contains { $0.hasPrefix("image/") || $0 == "*/*" }
-        let wantsVideo = types.isEmpty || types.contains { $0.hasPrefix("video/") || $0 == "*/*" }
-        if wantsImage && wantsVideo { return .any(of: [.images, .videos]) }
-        if wantsVideo { return .videos }
-        return .images
+        switch acceptedKind {
+        case .image: return .images
+        case .video: return .videos
+        case .audio, .any: return .any(of: [.images, .videos])
+        }
+    }
+
+    private func presentCamera() {
+        guard let host = pageController, canUseCamera else {
+            presentSourceMenu()
+            return
+        }
+        let picker = UIImagePickerController()
+        picker.delegate = self
+        picker.sourceType = .camera
+        let available = Set(UIImagePickerController.availableMediaTypes(for: .camera) ?? [])
+        let desired: [String]
+        switch acceptedKind {
+        case .image: desired = [UTType.image.identifier]
+        case .video: desired = [UTType.movie.identifier]
+        case .audio: desired = []
+        case .any: desired = [UTType.image.identifier, UTType.movie.identifier]
+        }
+        picker.mediaTypes = desired.filter { available.contains($0) }
+        guard !picker.mediaTypes.isEmpty else {
+            presentSourceMenu()
+            return
+        }
+        if captureMode == 2 && UIImagePickerController.isCameraDeviceAvailable(.front) {
+            picker.cameraDevice = .front
+        } else if captureMode == 3 && UIImagePickerController.isCameraDeviceAvailable(.rear) {
+            picker.cameraDevice = .rear
+        }
+        if picker.mediaTypes == [UTType.movie.identifier] {
+            picker.cameraCaptureMode = .video
+        }
+        picker.modalPresentationStyle = .fullScreen
+        host.present(picker, animated: true)
+        picker.presentationController?.delegate = self
+        presentedController = picker
     }
 
     private func presentDocuments() {
@@ -115,8 +212,13 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
             finish(nil)
             return
         }
-        let types = acceptedMimeTypes.compactMap { UTType(mimeType: $0) }
-        let contentTypes = types.isEmpty ? [UTType.item] : types
+        let contentTypes: [UTType]
+        switch acceptedKind {
+        case .image: contentTypes = [.image]
+        case .video: contentTypes = [.movie]
+        case .audio: contentTypes = [.audio]
+        case .any: contentTypes = [.item]
+        }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
         picker.allowsMultipleSelection = allowsMultiple
         picker.delegate = self
@@ -139,6 +241,43 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
                     }
                 }
                 self.complete(paths)
+            }
+        }
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true) { [weak self] in
+            self?.presentedController = nil
+            self?.finish(nil)
+        }
+    }
+
+    func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        isCompleting = true
+        let mediaURL = info[.mediaURL] as? URL
+        let imageURL = info[.imageURL] as? URL
+        let imageData = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.92)
+        picker.dismiss(animated: true) { [weak self] in
+            guard let self else { return }
+            self.presentedController = nil
+            Task { @MainActor in
+                do {
+                    let url: URL
+                    if let mediaURL {
+                        url = try self.stage(documentURL: mediaURL)
+                    } else if let imageURL {
+                        url = try self.stage(documentURL: imageURL)
+                    } else if let imageData {
+                        url = try self.stage(data: imageData, fileExtension: "jpg")
+                    } else {
+                        self.finish(nil)
+                        return
+                    }
+                    self.complete([url.path])
+                } catch {
+                    museLog("upload camera stage failed \(error.localizedDescription)")
+                    self.finish(nil)
+                }
             }
         }
     }
@@ -175,28 +314,30 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
         let candidates = itemProvider.registeredTypeIdentifiers
         let identifier = candidates.first { id in
             guard let type = UTType(id) else { return false }
-            return type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .video)
-        } ?? candidates.first
+            switch acceptedKind {
+            case .image: return type.conforms(to: .image)
+            case .video: return type.conforms(to: .movie) || type.conforms(to: .video)
+            case .audio: return type.conforms(to: .audio)
+            case .any: return true
+            }
+        } ?? (acceptedKind == .any ? candidates.first : nil)
         guard let identifier, let directory = stagingDirectory else { return nil }
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            return nil
-        }
+        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        catch { return nil }
         return await withCheckedContinuation { continuation in
             itemProvider.loadFileRepresentation(forTypeIdentifier: identifier) { source, error in
                 guard let source else {
-                    if let error { museLog("upload photo load failed \(error.localizedDescription)") }
+                    if let error { museLog("upload provider failed \(error.localizedDescription)") }
                     continuation.resume(returning: nil)
                     return
                 }
-                let ext = source.pathExtension.isEmpty ? "bin" : source.pathExtension
+                let ext = source.pathExtension.isEmpty ? (UTType(identifier)?.preferredFilenameExtension ?? "bin") : source.pathExtension
                 let destination = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
                 do {
                     try FileManager.default.copyItem(at: source, to: destination)
                     continuation.resume(returning: destination)
                 } catch {
-                    museLog("upload photo copy failed \(error.localizedDescription)")
+                    museLog("upload provider copy failed \(error.localizedDescription)")
                     continuation.resume(returning: nil)
                 }
             }
@@ -218,12 +359,23 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
         return destination
     }
 
+    private func stage(data: Data, fileExtension: String) throws -> URL {
+        guard let directory = stagingDirectory else {
+            throw NSError(domain: "MuseUpload", code: 2, userInfo: [NSLocalizedDescriptionKey: "missing staging directory"])
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let destination = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(fileExtension)
+        try data.write(to: destination, options: .atomic)
+        return destination
+    }
+
     private func complete(_ paths: [String]) {
         guard !paths.isEmpty else {
             finish(nil)
             return
         }
-        museLog("upload selected count=\(paths.count) bytes=\(paths.compactMap { try? FileManager.default.attributesOfItem(atPath: $0)[.size] as? NSNumber }.reduce(0) { $0 + $1.int64Value })")
+        let bytes = paths.compactMap { try? FileManager.default.attributesOfItem(atPath: $0)[.size] as? NSNumber }.reduce(0) { $0 + $1.int64Value }
+        museLog("upload selected count=\(paths.count) bytes=\(bytes)")
         finish(.files(["files": paths]))
     }
 
@@ -235,8 +387,13 @@ final class MuseUploadPromptDelegate: NSObject, PromptDelegate, PHPickerViewCont
 
     private func finish(_ response: PromptResponse?) {
         guard let continuation else { return }
+        let directory = stagingDirectory
+        if response == nil, let directory {
+            try? FileManager.default.removeItem(at: directory)
+        }
         self.continuation = nil
         activePromptId = nil
+        stagingDirectory = nil
         isCompleting = false
         continuation.resume(returning: response)
     }
