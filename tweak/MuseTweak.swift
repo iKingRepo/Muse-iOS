@@ -202,6 +202,7 @@ final class MuseWeb {
     static let shared = MuseWeb()
     private var bundles: [String: MuseSessionBundle] = [:]
     private var activeAccountIdValue: String?
+    private var loadingByAccount: [String: Bool] = [:]
     var onBackgroundColorChange: ((UIColor) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
     var onAccountChanged: (() -> Void)?
@@ -226,7 +227,9 @@ final class MuseWeb {
     }
 
     func pageLoadingChanged(_ loading: Bool, session: GeckoSession) {
-        guard session === activeSession else { return }
+        guard let bundle = bundles.values.first(where: { $0.session === session }) else { return }
+        loadingByAccount[bundle.accountId] = loading
+        guard bundle.accountId == activeAccountIdValue else { return }
         onLoadingChange?(loading)
     }
 
@@ -251,6 +254,7 @@ final class MuseWeb {
                 geckoView.session = existing.session
             }
             existing.session.setActive(true)
+            onLoadingChange?(loadingByAccount[account.id] ?? false)
             if let color = existing.lastBackgroundColor {
                 onBackgroundColorChange?(color)
             }
@@ -299,6 +303,8 @@ final class MuseWeb {
         evictIfNeeded(keeping: account.id)
 
         let url = account.lastURL ?? "https://muse.ai/"
+        loadingByAccount[account.id] = true
+        onLoadingChange?(true)
         newSession.load(url)
         museLog("session open account=\(account.id) url=\(url)")
         return newSession
@@ -313,6 +319,7 @@ final class MuseWeb {
             guard let victim = candidates.first else { break }
             victim.session.close()
             bundles.removeValue(forKey: victim.accountId)
+            loadingByAccount.removeValue(forKey: victim.accountId)
             museLog("session evict account=\(victim.accountId)")
         }
     }
@@ -323,6 +330,7 @@ final class MuseWeb {
                 activeAccountIdValue = nil
             }
             bundle.session.close()
+            loadingByAccount.removeValue(forKey: account.id)
         }
         let context = MuseAccountStore.shared.contextIds(for: account)
         let message: [String: Any?] = ["contextId": context.safe]
