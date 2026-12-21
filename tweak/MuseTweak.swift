@@ -437,7 +437,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         sidebar.onAdd = { [weak self] in self?.addAccount() }
         sidebar.onEdit = { [weak self] id in self?.editAccount(id) }
         sidebar.onDelete = { [weak self] id in self?.deleteAccount(id) }
-        sidebar.onMove = { [weak self] id, direction in self?.moveAccount(id, direction) }
+        sidebar.onMove = { [weak self] id, direction in self?.moveAccount(id, direction: direction) }
         view.addSubview(sidebar)
 
         NotificationCenter.default.addObserver(
