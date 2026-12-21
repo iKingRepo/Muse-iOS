@@ -77,12 +77,12 @@ jobs:
           python3 - "$GECKO_JS" <<'PY'
           import pathlib, sys
           text = pathlib.Path(sys.argv[1]).read_text()
-          anchor = '  browser.setAttribute("remote", "true");\n'
-          marker = '  browser.setAttribute("geckoViewSessionContextId", settings.sessionContextId);'
-          assert text.count(anchor) == 1
+          remote = '  browser.setAttribute("remote", "true");'
+          marker = 'browser.setAttribute("geckoViewSessionContextId", settings.sessionContextId);'
+          assert text.count(remote) == 1
           assert text.count(marker) == 1
-          assert text.index(anchor) < text.index(marker) < text.index(anchor) + 700
-          print('context attribute verified immediately after createBrowser remote')
+          assert text.index(marker) < text.index(remote)
+          print('context attribute verified before createBrowser remote')
           PY
 
       - name: Install ldid
@@ -116,7 +116,9 @@ jobs:
         run: |
           set -euo pipefail
           bash tweak/build_tweak.sh "$GECKOVIEW_FW" "$RUNNER_TEMP/tweak-out"
-          shasum -a 256 "$RUNNER_TEMP/tweak-out/MuseFloating.dylib"
+          GECKO_JS="$PWD/engine/firefox/obj-aarch64-apple-ios/dist/bin/chrome/geckoview/content/geckoview.js"
+          cp "$GECKO_JS" "$RUNNER_TEMP/tweak-out/geckoview.js"
+          shasum -a 256 "$RUNNER_TEMP/tweak-out/MuseFloating.dylib" "$RUNNER_TEMP/tweak-out/geckoview.js"
 
       - name: Upload tweak artifact
         uses: actions/upload-artifact@v4
@@ -125,6 +127,7 @@ jobs:
           path: |
             ${{ runner.temp }}/tweak-out/MuseFloating.dylib
             ${{ runner.temp }}/tweak-out/MuseFloating.plist
+            ${{ runner.temp }}/tweak-out/geckoview.js
           if-no-files-found: error
           retention-days: 7
           overwrite: true
