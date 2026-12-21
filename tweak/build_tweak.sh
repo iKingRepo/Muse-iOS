@@ -46,6 +46,8 @@ xcrun --sdk iphoneos swiftc \
   -Xlinker "$BUILD_DIR/MuseBootstrap.o" \
   -emit-library -o "$OUT/MuseFloating.dylib" \
   "$ROOT/tweak/MuseTweak.swift" \
+  "$ROOT/tweak/MuseAccounts.swift" \
+  "$ROOT/tweak/MuseChrome.swift" \
   "$ROOT/tweak/MuseIconData.swift" \
   "$ROOT/tweak/MuseLoadingData.swift" \
   "$ROOT/tweak/MuseSave.swift"

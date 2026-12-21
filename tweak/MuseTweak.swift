@@ -24,6 +24,7 @@ func museLog(_ message: String) {
 @MainActor
 enum MuseConfig {
     private static let defaults = UserDefaults(suiteName: "com.ikingrepo.musefloat") ?? .standard
+    static let pageZoomLevel = 106
 
     static var launchMode: Int {
         get { defaults.object(forKey: "launchMode") as? Int ?? kLaunchModeHome }
@@ -85,18 +86,18 @@ enum MuseHaptic {
 final class MuseNavigationDelegate: NSObject, NavigationDelegate {
     func onLocationChange(session: GeckoSession, url: String?, permissions: [ContentPermission]) {
         guard let url, url.hasPrefix("http://") || url.hasPrefix("https://") else { return }
-        MuseConfig.lastURL = url
+        MuseWeb.shared.locationChanged(session: session, url: url)
     }
 }
 
 @MainActor
 final class MuseContentDelegate: NSObject, ContentDelegate {
     func onPageBackgroundColorChange(session: GeckoSession, color: UIColor) {
-        MuseWeb.shared.pageBackgroundColorChanged(color)
+        MuseWeb.shared.pageBackgroundColorChanged(color, session: session)
     }
 
     func onFirstContentfulPaint(session: GeckoSession) {
-        MuseWeb.shared.pageLoadingChanged(false)
+        MuseWeb.shared.pageLoadingChanged(false, session: session)
     }
 
     func onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -107,11 +108,11 @@ final class MuseContentDelegate: NSObject, ContentDelegate {
 @MainActor
 final class MuseProgressDelegate: NSObject, ProgressDelegate {
     func onPageStart(session: GeckoSession, url: String) {
-        MuseWeb.shared.pageLoadingChanged(true)
+        MuseWeb.shared.pageLoadingChanged(true, session: session)
     }
 
     func onPageStop(session: GeckoSession, success: Bool) {
-        MuseWeb.shared.pageLoadingChanged(false)
+        MuseWeb.shared.pageLoadingChanged(false, session: session)
     }
 }
 
@@ -156,41 +157,106 @@ enum MuseUserAgent {
 }
 
 @MainActor
+final class MuseSessionBundle {
+    let accountId: String
+    let session: GeckoSession
+    let navDelegate: MuseNavigationDelegate
+    let permissionDelegate: MusePermissionDelegate
+    let contentDelegate: MuseContentDelegate
+    let progressDelegate: MuseProgressDelegate
+    var lastUsed = Date()
+    var lastBackgroundColor: UIColor?
+
+    init(
+        accountId: String,
+        session: GeckoSession,
+        navDelegate: MuseNavigationDelegate,
+        permissionDelegate: MusePermissionDelegate,
+        contentDelegate: MuseContentDelegate,
+        progressDelegate: MuseProgressDelegate
+    ) {
+        self.accountId = accountId
+        self.session = session
+        self.navDelegate = navDelegate
+        self.permissionDelegate = permissionDelegate
+        self.contentDelegate = contentDelegate
+        self.progressDelegate = progressDelegate
+    }
+}
+
+@MainActor
 final class MuseWeb {
     static let shared = MuseWeb()
-    private var session: GeckoSession?
-    private var navDelegate: MuseNavigationDelegate?
-    private var permissionDelegateRef: MusePermissionDelegate?
-    private var contentDelegateRef: MuseContentDelegate?
-    private var progressDelegateRef: MuseProgressDelegate?
+    private var bundles: [String: MuseSessionBundle] = [:]
+    private var activeAccountIdValue: String?
     var onBackgroundColorChange: ((UIColor) -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
+    var onAccountChanged: (() -> Void)?
     weak var pageController: MusePageController?
 
-    var activeSession: GeckoSession? { session }
+    var activeSession: GeckoSession? {
+        guard let id = activeAccountIdValue else { return nil }
+        return bundles[id]?.session
+    }
 
-    func pageBackgroundColorChanged(_ color: UIColor) {
+    var activeAccountId: String? { activeAccountIdValue }
+
+    func hasSession(for accountId: String) -> Bool {
+        bundles[accountId] != nil
+    }
+
+    func pageBackgroundColorChanged(_ color: UIColor, session: GeckoSession) {
+        guard let bundle = bundles.values.first(where: { $0.session === session }) else { return }
+        bundle.lastBackgroundColor = color
+        guard bundle.accountId == activeAccountIdValue else { return }
         onBackgroundColorChange?(color)
     }
 
-    func pageLoadingChanged(_ loading: Bool) {
+    func pageLoadingChanged(_ loading: Bool, session: GeckoSession) {
+        guard session === activeSession else { return }
         onLoadingChange?(loading)
     }
 
-    func attach(to geckoView: GeckoView) -> GeckoSession {
-        if let existing = session {
-            if geckoView.session !== existing { geckoView.session = existing }
-            return existing
+    func locationChanged(session: GeckoSession, url: String) {
+        guard let bundle = bundles.values.first(where: { $0.session === session }) else { return }
+        let current = MuseAccountStore.shared.account(id: bundle.accountId)?.lastURL
+        guard current != url else { return }
+        MuseAccountStore.shared.update(bundle.accountId) { account in
+            account.lastURL = url
         }
+        if bundle.accountId == activeAccountIdValue {
+            MuseConfig.lastURL = url
+        }
+        onAccountChanged?()
+    }
+
+    func showAccount(_ account: MuseAccount, in geckoView: GeckoView) -> GeckoSession {
+        if let existing = bundles[account.id] {
+            existing.lastUsed = Date()
+            if let previousId = activeAccountIdValue, previousId != account.id {
+                bundles[previousId]?.session.setActive(false)
+            }
+            activeAccountIdValue = account.id
+            if geckoView.session !== existing.session {
+                geckoView.session = existing.session
+            }
+            existing.session.setActive(true)
+            if let color = existing.lastBackgroundColor {
+                onBackgroundColorChange?(color)
+            }
+            return existing.session
+        }
+
         let websiteMode = MuseUserAgent.websiteMode()
+        let context = MuseAccountStore.shared.contextIds(for: account)
         let settings = GeckoSessionSettings(
             websiteMode: websiteMode,
-            pageZoom: .default,
+            pageZoom: PageZoomSetting(level: MuseConfig.pageZoomLevel),
             language: LanguageSetting(codes: ["zh-CN", "zh", "en"]),
-            sessionContextId: "gvctx6d75736531",
-            unsafeSessionContextId: "muse1"
+            sessionContextId: context.safe,
+            unsafeSessionContextId: context.raw
         )
-        museLog("ua=\(websiteMode.userAgentOverride ?? "default")")
+        museLog("ua=\(websiteMode.userAgentOverride ?? "default") account=\(account.id) context=\(context.safe)")
         let newSession = GeckoSession(settings: settings)
         let delegate = MuseNavigationDelegate()
         let permissionDelegate = MusePermissionDelegate()
@@ -201,157 +267,62 @@ final class MuseWeb {
         newSession.contentDelegate = contentDelegate
         newSession.progressDelegate = progressDelegate
         newSession.open()
-        navDelegate = delegate
-        permissionDelegateRef = permissionDelegate
-        contentDelegateRef = contentDelegate
-        progressDelegateRef = progressDelegate
-        session = newSession
+        let bundle = MuseSessionBundle(
+            accountId: account.id,
+            session: newSession,
+            navDelegate: delegate,
+            permissionDelegate: permissionDelegate,
+            contentDelegate: contentDelegate,
+            progressDelegate: progressDelegate
+        )
+        bundles[account.id] = bundle
+
+        if let previousId = activeAccountIdValue, previousId != account.id {
+            bundles[previousId]?.session.setActive(false)
+        }
+        activeAccountIdValue = account.id
         geckoView.session = newSession
         newSession.setActive(true)
-        let url = MuseConfig.lastURL ?? "https://muse.ai/"
+        evictIfNeeded(keeping: account.id)
+
+        let url = account.lastURL ?? "https://muse.ai/"
         newSession.load(url)
-        museLog("session open url=\(url)")
+        museLog("session open account=\(account.id) url=\(url)")
         return newSession
     }
 
+    private func evictIfNeeded(keeping accountId: String) {
+        let limit = 3
+        while bundles.count > limit {
+            let candidates = bundles.values
+                .filter { $0.accountId != accountId }
+                .sorted { $0.lastUsed < $1.lastUsed }
+            guard let victim = candidates.first else { break }
+            victim.session.close()
+            bundles.removeValue(forKey: victim.accountId)
+            museLog("session evict account=\(victim.accountId)")
+        }
+    }
+
+    func destroyAccount(_ account: MuseAccount) {
+        if let bundle = bundles.removeValue(forKey: account.id) {
+            if activeAccountIdValue == account.id {
+                activeAccountIdValue = nil
+            }
+            bundle.session.close()
+        }
+        let context = MuseAccountStore.shared.contextIds(for: account)
+        let message: [String: Any?] = ["contextId": context.safe]
+        GeckoRuntime.dispatchEvent(type: "GeckoView:ClearSessionContextData", message: message)
+        museLog("account destroyed id=\(account.id)")
+    }
+
     func setActive(_ active: Bool) {
-        session?.setActive(active)
+        activeSession?.setActive(active)
     }
 
     func reload() {
-        session?.reload()
-    }
-}
-
-@MainActor
-final class MuseSidebarView: UIView {
-    var onClose: (() -> Void)?
-    var onReload: (() -> Void)?
-    var onHidden: (() -> Void)?
-
-    private let dim = UIControl()
-    private let panel = UIView()
-    private let titleLabel = UILabel()
-    private let closeButton = UIButton(type: .system)
-    private let reloadButton = UIButton(type: .system)
-    private let bodyLabel = UILabel()
-    private let hintLabel = UILabel()
-    private var panelWidth: CGFloat = 300
-    private var animationGeneration = 0
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        clipsToBounds = true
-        dim.backgroundColor = UIColor.black.withAlphaComponent(0.35)
-        dim.addTarget(self, action: #selector(dimTapped), for: .touchUpInside)
-        addSubview(dim)
-        panel.backgroundColor = .secondarySystemBackground
-        panel.layer.cornerRadius = 18
-        panel.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-        panel.clipsToBounds = true
-        addSubview(panel)
-        titleLabel.text = "Muse 账号"
-        titleLabel.font = .systemFont(ofSize: 22, weight: .bold)
-        panel.addSubview(titleLabel)
-        closeButton.setTitle("关闭", for: .normal)
-        closeButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
-        closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        panel.addSubview(closeButton)
-        reloadButton.setTitle("  刷新页面", for: .normal)
-        reloadButton.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-        reloadButton.tintColor = .label
-        reloadButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
-        reloadButton.contentHorizontalAlignment = .leading
-        reloadButton.backgroundColor = .tertiarySystemFill
-        reloadButton.layer.cornerRadius = 12
-        reloadButton.addTarget(self, action: #selector(reloadTapped), for: .touchUpInside)
-        panel.addSubview(reloadButton)
-        bodyLabel.text = "账号侧边栏（骨架）\n\n后续在这里移植 muse-launcher 的多账号列表、切换与新增。"
-        bodyLabel.numberOfLines = 0
-        bodyLabel.textColor = .secondaryLabel
-        bodyLabel.font = .systemFont(ofSize: 15)
-        panel.addSubview(bodyLabel)
-        hintLabel.text = "长按悬浮球返回浏览器\nMuse 会在后台保持运行"
-        hintLabel.numberOfLines = 0
-        hintLabel.textColor = .tertiaryLabel
-        hintLabel.font = .systemFont(ofSize: 13)
-        panel.addSubview(hintLabel)
-        isHidden = true
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func applyBackgroundColor(_ color: UIColor) {
-        panel.backgroundColor = color
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        dim.frame = bounds
-        panelWidth = min(320, bounds.width * 0.82)
-        panel.frame = CGRect(x: 0, y: 0, width: panelWidth, height: bounds.height)
-        let top = max(safeAreaInsets.top, 24) + 16
-        titleLabel.frame = CGRect(x: 20, y: top, width: panelWidth - 96, height: 30)
-        closeButton.frame = CGRect(x: panelWidth - 76, y: top, width: 60, height: 30)
-        reloadButton.frame = CGRect(x: 16, y: top + 48, width: panelWidth - 32, height: 46)
-        bodyLabel.frame = CGRect(x: 20, y: top + 112, width: panelWidth - 40, height: 120)
-        hintLabel.frame = CGRect(x: 20, y: bounds.height - safeAreaInsets.bottom - 62, width: panelWidth - 40, height: 48)
-    }
-
-    @objc private func dimTapped() { onClose?() }
-    @objc private func closeTapped() { onClose?() }
-    @objc private func reloadTapped() { onReload?() }
-
-    func show(animated: Bool) {
-        animationGeneration += 1
-        setNeedsLayout()
-        layoutIfNeeded()
-        panel.layer.removeAllAnimations()
-        dim.layer.removeAllAnimations()
-        isHidden = false
-        dim.alpha = 0
-        panel.transform = CGAffineTransform(translationX: -panelWidth, y: 0)
-        UIView.animate(
-            withDuration: animated ? 0.28 : 0,
-            delay: 0,
-            options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
-        ) {
-            self.dim.alpha = 1
-            self.panel.transform = .identity
-        }
-    }
-
-    func hide(animated: Bool) {
-        if isHidden {
-            onHidden?()
-            return
-        }
-        animationGeneration += 1
-        let generation = animationGeneration
-        panel.layer.removeAllAnimations()
-        dim.layer.removeAllAnimations()
-        guard animated else {
-            isHidden = true
-            dim.alpha = 1
-            panel.transform = .identity
-            onHidden?()
-            return
-        }
-        UIView.animate(
-            withDuration: 0.22,
-            delay: 0,
-            options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
-        ) {
-            self.dim.alpha = 0
-            self.panel.transform = CGAffineTransform(translationX: -self.panelWidth, y: 0)
-        } completion: { _ in
-            guard generation == self.animationGeneration else { return }
-            self.isHidden = true
-            self.dim.alpha = 1
-            self.panel.transform = .identity
-            self.onHidden?()
-        }
+        activeSession?.reload()
     }
 }
 
@@ -380,24 +351,38 @@ func museMakeAnimatedImage(base64: String) -> UIImage? {
 }
 
 @MainActor
-final class MusePageController: UIViewController {
+final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
+    private let rail = MuseRailView()
     private let geckoView = GeckoView()
     private let webClip = UIView()
     private let loadingOverlay = UIView()
     private let loadingImageView = UIImageView()
+    private let sidebar = MuseSidebarView()
     private var didAttach = false
     private(set) var isSidebarVisible = false
     private var focusedInputOffset: CGFloat = 0
     private var keyboardLayoutTask: Task<Void, Never>?
-    private var sidebarWindow: UIWindow?
-    private var sidebarView: MuseSidebarView?
     private var currentBackgroundColor: UIColor = .systemBackground
     private var isLoading = false
+    private var pinchLogged = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         MuseWeb.shared.pageController = self
+        MuseAccountStore.shared.loadIfNeeded()
         view.backgroundColor = .systemBackground
+
+        rail.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(rail)
+        NSLayoutConstraint.activate([
+            rail.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            rail.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            rail.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            rail.widthAnchor.constraint(equalToConstant: 56),
+        ])
+        rail.onMenu = { [weak self] in self?.openSidebar() }
+        rail.onSelectAccount = { [weak self] id in self?.switchToAccount(id) }
+        rail.onAdd = { [weak self] in self?.addAccount() }
 
         webClip.translatesAutoresizingMaskIntoConstraints = false
         webClip.backgroundColor = .systemBackground
@@ -409,13 +394,18 @@ final class MusePageController: UIViewController {
         NSLayoutConstraint.activate([
             webClip.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             webClip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            webClip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            webClip.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
             webClip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             geckoView.topAnchor.constraint(equalTo: webClip.topAnchor),
             geckoView.bottomAnchor.constraint(equalTo: webClip.bottomAnchor),
             geckoView.leadingAnchor.constraint(equalTo: webClip.leadingAnchor),
             geckoView.trailingAnchor.constraint(equalTo: webClip.trailingAnchor),
         ])
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.cancelsTouchesInView = true
+        pinch.delegate = self
+        geckoView.addGestureRecognizer(pinch)
 
         loadingOverlay.translatesAutoresizingMaskIntoConstraints = false
         loadingOverlay.backgroundColor = .systemBackground
@@ -437,6 +427,19 @@ final class MusePageController: UIViewController {
             loadingImageView.heightAnchor.constraint(equalToConstant: 72),
         ])
 
+        sidebar.frame = view.bounds
+        sidebar.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        sidebar.isHidden = true
+        sidebar.applyBackgroundColor(currentBackgroundColor)
+        sidebar.onClose = { [weak self] in self?.closeSidebar(animated: true) }
+        sidebar.onReload = { [weak self] in self?.reloadMuse() }
+        sidebar.onSelectAccount = { [weak self] id in self?.switchToAccount(id) }
+        sidebar.onAdd = { [weak self] in self?.addAccount() }
+        sidebar.onEdit = { [weak self] id in self?.editAccount(id) }
+        sidebar.onDelete = { [weak self] id in self?.deleteAccount(id) }
+        sidebar.onMove = { [weak self] id, direction in self?.moveAccount(id, direction) }
+        view.addSubview(sidebar)
+
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(keyboardWillChange(_:)),
@@ -449,6 +452,12 @@ final class MusePageController: UIViewController {
             name: UIResponder.keyboardWillHideNotification,
             object: nil
         )
+        refreshChrome()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        sidebar.frame = view.bounds
     }
 
     func attachIfNeeded() {
@@ -460,8 +469,22 @@ final class MusePageController: UIViewController {
         MuseWeb.shared.onLoadingChange = { [weak self] loading in
             self?.setLoading(loading)
         }
-        _ = MuseWeb.shared.attach(to: geckoView)
-        setLoading(true)
+        MuseWeb.shared.onAccountChanged = { [weak self] in
+            self?.refreshChrome()
+        }
+        let account = MuseAccountStore.shared.current
+        if !MuseWeb.shared.hasSession(for: account.id) {
+            setLoading(true)
+        }
+        _ = MuseWeb.shared.showAccount(account, in: geckoView)
+        refreshChrome()
+    }
+
+    func refreshChrome() {
+        let store = MuseAccountStore.shared
+        store.loadIfNeeded()
+        rail.configure(accounts: store.accounts, currentId: store.currentId)
+        sidebar.configure(accounts: store.accounts, currentId: store.currentId)
     }
 
     func applyBackgroundColor(_ color: UIColor) {
@@ -470,7 +493,14 @@ final class MusePageController: UIViewController {
         webClip.backgroundColor = color
         loadingOverlay.backgroundColor = color
         view.window?.backgroundColor = color
-        sidebarView?.applyBackgroundColor(color)
+
+        var white: CGFloat = 1
+        color.getWhite(&white, alpha: nil)
+        let style: UIUserInterfaceStyle = white < 0.5 ? .dark : .light
+        if rail.overrideUserInterfaceStyle != style {
+            rail.overrideUserInterfaceStyle = style
+        }
+        sidebar.applyBackgroundColor(color)
     }
 
     private func setLoading(_ loading: Bool) {
@@ -513,53 +543,119 @@ final class MusePageController: UIViewController {
         if isSidebarVisible { closeSidebar(animated: true) } else { openSidebar() }
     }
 
-    private func ensureSidebarWindow() -> MuseSidebarView? {
-        if let existing = sidebarView { return existing }
-        guard let scene = view.window?.windowScene else { return nil }
-        let window = MuseOverlayWindow(windowScene: scene)
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 2)
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        let host = UIViewController()
-        host.view.backgroundColor = .clear
-        let content = MuseSidebarView(frame: .zero)
-        content.translatesAutoresizingMaskIntoConstraints = false
-        content.applyBackgroundColor(currentBackgroundColor)
-        content.onClose = { [weak self] in self?.closeSidebar(animated: true) }
-        content.onReload = { [weak self] in self?.reloadMuse() }
-        content.onHidden = { [weak self] in self?.sidebarWindow?.isHidden = true }
-        host.view.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: host.view.topAnchor),
-            content.leadingAnchor.constraint(equalTo: host.view.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: host.view.trailingAnchor),
-            content.bottomAnchor.constraint(equalTo: host.view.bottomAnchor),
-        ])
-        window.rootViewController = host
-        window.isHidden = true
-        sidebarWindow = window
-        sidebarView = content
-        return content
-    }
-
     func openSidebar() {
         guard !isSidebarVisible else { return }
-        guard let view = ensureSidebarWindow() else { return }
         isSidebarVisible = true
-        sidebarWindow?.isHidden = false
-        view.show(animated: true)
+        sidebar.frame = view.bounds
+        sidebar.show(animated: true)
         museLog("sidebar open")
     }
 
     func closeSidebar(animated: Bool) {
         guard isSidebarVisible else { return }
         isSidebarVisible = false
-        if let view = sidebarView {
-            view.hide(animated: animated)
-        } else {
-            sidebarWindow?.isHidden = true
-        }
+        sidebar.hide(animated: animated)
         museLog("sidebar close")
+    }
+
+    private func switchToAccount(_ id: String) {
+        let store = MuseAccountStore.shared
+        guard let account = store.account(id: id) else { return }
+        if didAttach, MuseWeb.shared.activeAccountId == id {
+            closeSidebar(animated: true)
+            return
+        }
+        let isNewSession = !MuseWeb.shared.hasSession(for: id)
+        store.setCurrent(id)
+        refreshChrome()
+        closeSidebar(animated: true)
+        if isNewSession {
+            setLoading(true)
+        }
+        _ = MuseWeb.shared.showAccount(account, in: geckoView)
+        museLog("account switch id=\(id) name=\(account.name)")
+    }
+
+    private func addAccount() {
+        let account = MuseAccountStore.shared.addAccount()
+        MuseAccountStore.shared.setCurrent(account.id)
+        refreshChrome()
+        switchToAccount(account.id)
+    }
+
+    private func editAccount(_ id: String) {
+        guard let account = MuseAccountStore.shared.account(id: id) else { return }
+        let alert = UIAlertController(title: "账号设置", message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = account.name
+            field.placeholder = "名称"
+        }
+        alert.addTextField { field in
+            field.text = account.avatar
+            field.placeholder = "头像（1-2 字符或 emoji）"
+        }
+        alert.addTextField { field in
+            field.text = account.tags.joined(separator: ", ")
+            field.placeholder = "标签（用逗号分隔）"
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
+            let fields = alert?.textFields ?? []
+            let name = (fields.count > 0 ? fields[0].text ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let avatar = (fields.count > 1 ? fields[1].text ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let tagText = fields.count > 2 ? fields[2].text ?? "" : ""
+            let tags = tagText
+                .components(separatedBy: CharacterSet(charactersIn: ",，、"))
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            MuseAccountStore.shared.update(id) { target in
+                if !name.isEmpty { target.name = String(name.prefix(16)) }
+                target.avatar = String(avatar.isEmpty ? "m" : avatar.prefix(2))
+                target.tags = tags
+            }
+            self?.refreshChrome()
+        })
+        present(alert, animated: true)
+    }
+
+    private func deleteAccount(_ id: String) {
+        let store = MuseAccountStore.shared
+        guard store.accounts.count > 1 else {
+            showAlert(title: "无法删除", message: "至少保留一个 Muse 账号。")
+            return
+        }
+        guard let account = store.account(id: id) else { return }
+        let alert = UIAlertController(
+            title: "删除账号？",
+            message: "将删除“\(account.name)”及其全部隔离数据（Cookie、缓存、登录状态）。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            let wasCurrent = store.currentId == id
+            MuseWeb.shared.destroyAccount(account)
+            store.remove(id)
+            self.refreshChrome()
+            if wasCurrent {
+                let next = store.current
+                self.setLoading(true)
+                _ = MuseWeb.shared.showAccount(next, in: self.geckoView)
+                museLog("account switch after delete id=\(next.id)")
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func moveAccount(_ id: String, direction: Int) {
+        MuseAccountStore.shared.move(id, direction: direction)
+        refreshChrome()
+    }
+
+    private func showAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
     }
 
     private func reloadMuse() {
@@ -568,6 +664,24 @@ final class MusePageController: UIViewController {
         MuseWeb.shared.reload()
         closeSidebar(animated: true)
         museLog("reload page")
+    }
+
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        gesture.scale = 1
+        if gesture.state == .began && !pinchLogged {
+            pinchLogged = true
+            museLog("pinch zoom blocked")
+        }
+        if gesture.state == .ended || gesture.state == .cancelled {
+            pinchLogged = false
+        }
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        return true
     }
 
     @objc private func keyboardWillChange(_ notification: Notification) {
@@ -616,7 +730,7 @@ final class MusePageController: UIViewController {
             let caretLimit = metrics.caretTop.map { max(0, base.minY + $0 - clearance) }
             let newOffset = min(elementOffset, maximumViewOffset, caretLimit ?? maximumViewOffset)
             guard abs(newOffset - self.focusedInputOffset) > 0.5 else { return }
-            self.focusedInputOffset = newOffset
+            self.focusedInputOffset = max(0, newOffset)
             self.animateFocusedInput(duration: duration, options: options)
         }
     }
@@ -644,6 +758,8 @@ final class MusePageController: UIViewController {
         }
     }
 }
+
+
 final class MusePageWindow: UIWindow {}
 
 final class MuseOverlayWindow: UIWindow {
@@ -790,8 +906,9 @@ final class MuseBallController: UIViewController {
         let aspect = (image?.size.width ?? 598) / max(1, image?.size.height ?? 1321)
         let width = height * aspect
         let safe = safeBounds()
+        let fullBounds = view.bounds
         let y = max(safe.minY + height / 2, min(hiddenY, safe.maxY - height / 2))
-        let x = side == 1 ? safe.minX + width / 2 : safe.maxX - width / 2
+        let x = side == 1 ? fullBounds.minX + width / 2 : fullBounds.maxX - width / 2
         return (image, CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height))
     }
 
@@ -900,7 +1017,7 @@ final class MuseBallController: UIViewController {
             self.hotspotView.isHidden = false
             MuseConfig.ballHiddenSide = side
             MuseConfig.ballHiddenY = Double(self.hiddenY)
-            museLog("ball perched side=\(side) y=\(Int(self.hiddenY))")
+            museLog("ball perched side=\(side) y=\(Int(self.hiddenY)) x=\(Int(self.ballView.frame.minX))..\(Int(self.ballView.frame.maxX)) w=\(Int(self.view.bounds.width)) safeR=\(Int(self.view.safeAreaInsets.right))")
         }
     }
 

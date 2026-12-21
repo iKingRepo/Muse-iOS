@@ -1,0 +1,170 @@
+import UIKit
+
+struct MuseAccount: Codable {
+    var id: String
+    var name: String
+    var avatar: String = "m"
+    var tags: [String] = []
+    var lastURL: String?
+    var logged: Bool = false
+
+    var displayAvatar: String {
+        let trimmed = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "m" : trimmed
+    }
+}
+
+@MainActor
+final class MuseAccountStore {
+    static let shared = MuseAccountStore()
+    static let defaultAccountId = "default"
+    static let legacyRawContextId = "muse1"
+    static let legacySafeContextId = "gvctx6d75736531"
+
+    private(set) var accounts: [MuseAccount] = []
+    private(set) var currentId: String = MuseAccountStore.defaultAccountId
+    private var loaded = false
+
+    private struct Snapshot: Codable {
+        var accounts: [MuseAccount]
+        var currentId: String
+    }
+
+    private var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("MuseFloating", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("accounts.json")
+    }
+
+    func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        if let data = try? Data(contentsOf: fileURL),
+           let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+           !snapshot.accounts.isEmpty {
+            accounts = snapshot.accounts
+            if accounts.contains(where: { $0.id == snapshot.currentId }) {
+                currentId = snapshot.currentId
+            } else {
+                currentId = accounts[0].id
+            }
+            return
+        }
+        var first = MuseAccount(id: Self.defaultAccountId, name: "默认账号")
+        first.avatar = "m"
+        first.lastURL = MuseConfig.lastURL
+        accounts = [first]
+        currentId = first.id
+        save()
+    }
+
+    func save() {
+        let snapshot = Snapshot(accounts: accounts, currentId: currentId)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? data.write(to: fileURL, options: .atomic)
+    }
+
+    var current: MuseAccount {
+        loadIfNeeded()
+        return accounts.first(where: { $0.id == currentId }) ?? accounts[0]
+    }
+
+    func account(id: String) -> MuseAccount? {
+        loadIfNeeded()
+        return accounts.first(where: { $0.id == id })
+    }
+
+    @discardableResult
+    func addAccount() -> MuseAccount {
+        loadIfNeeded()
+        var account = MuseAccount(id: UUID().uuidString, name: "账号 \(accounts.count + 1)")
+        account.avatar = "m"
+        accounts.append(account)
+        save()
+        return account
+    }
+
+    func setCurrent(_ id: String) {
+        loadIfNeeded()
+        guard accounts.contains(where: { $0.id == id }) else { return }
+        currentId = id
+        save()
+    }
+
+    func update(_ id: String, _ body: (inout MuseAccount) -> Void) {
+        loadIfNeeded()
+        guard let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        body(&accounts[index])
+        save()
+    }
+
+    func remove(_ id: String) {
+        loadIfNeeded()
+        guard accounts.count > 1, let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        accounts.remove(at: index)
+        if currentId == id {
+            currentId = accounts[min(index, accounts.count - 1)].id
+        }
+        save()
+    }
+
+    func move(_ id: String, direction: Int) {
+        loadIfNeeded()
+        guard let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        var target = index + direction
+        if direction == -100 { target = 0 }
+        if direction == 100 { target = accounts.count - 1 }
+        target = max(0, min(accounts.count - 1, target))
+        guard target != index else { return }
+        let account = accounts.remove(at: index)
+        accounts.insert(account, at: target)
+        save()
+    }
+
+    func contextIds(for account: MuseAccount) -> (safe: String, raw: String) {
+        if account.id == Self.defaultAccountId {
+            return (Self.legacySafeContextId, Self.legacyRawContextId)
+        }
+        let raw = "muse-\(account.id)"
+        let hex = raw.utf8.map { String(format: "%02x", $0) }.joined()
+        return ("gvctx" + hex, raw)
+    }
+
+    func contextIds(accountId: String) -> (safe: String, raw: String) {
+        if accountId == Self.defaultAccountId {
+            return (Self.legacySafeContextId, Self.legacyRawContextId)
+        }
+        let raw = "muse-\(accountId)"
+        let hex = raw.utf8.map { String(format: "%02x", $0) }.joined()
+        return ("gvctx" + hex, raw)
+    }
+}
+
+enum MuseTheme {
+    static func rgb(_ r: Int, _ g: Int, _ b: Int) -> UIColor {
+        UIColor(red: CGFloat(r) / 255.0, green: CGFloat(g) / 255.0, blue: CGFloat(b) / 255.0, alpha: 1)
+    }
+
+    static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+        UIColor { trait in
+            trait.userInterfaceStyle == .dark ? dark : light
+        }
+    }
+
+    static let railBackground = dynamic(light: rgb(0xEF, 0xF1, 0xF5), dark: rgb(0x0F, 0x11, 0x14))
+    static let textPrimary = dynamic(light: rgb(0x17, 0x19, 0x1E), dark: rgb(0xE9, 0xEB, 0xEE))
+    static let textMuted = dynamic(light: rgb(0x5F, 0x66, 0x72), dark: rgb(0x8A, 0x90, 0x99))
+    static let textDim = dynamic(light: rgb(0x8C, 0x93, 0xA0), dark: rgb(0x68, 0x6E, 0x78))
+    static let iconPrimary = dynamic(light: rgb(0x4A, 0x51, 0x5C), dark: rgb(0xAE, 0xB4, 0xBD))
+    static let iconSearch = dynamic(light: rgb(0x8A, 0x91, 0x9E), dark: rgb(0x6F, 0x76, 0x80))
+    static let blue = dynamic(light: rgb(0x2F, 0x7C, 0xF6), dark: rgb(0x3D, 0x7F, 0xFF))
+    static let green = dynamic(light: rgb(0x28, 0xB4, 0x4D), dark: rgb(0x34, 0xC7, 0x59))
+    static let line = dynamic(light: rgb(0xDC, 0xE1, 0xE8), dark: rgb(0x23, 0x26, 0x2D))
+    static let dotOff = dynamic(light: rgb(0xB8, 0xBF, 0xC9), dark: rgb(0x4A, 0x4F, 0x57))
+    static let rowActive = dynamic(light: rgb(0xE3, 0xEE, 0xFF), dark: rgb(0x1B, 0x27, 0x40))
+    static let inputBackground = dynamic(light: UIColor.white, dark: rgb(0x0F, 0x11, 0x14))
+    static let addBackground = dynamic(light: rgb(0xFB, 0xFC, 0xFE), dark: rgb(0x16, 0x18, 0x1D))
+    static let addStroke = dynamic(light: rgb(0xC5, 0xD0, 0xDF), dark: rgb(0x2E, 0x39, 0x47))
+}
