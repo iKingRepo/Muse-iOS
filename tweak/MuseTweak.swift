@@ -183,7 +183,6 @@ final class MuseSessionBundle {
         self.permissionDelegate = permissionDelegate
         self.contentDelegate = contentDelegate
         self.progressDelegate = progressDelegate
-        self.promptDelegate = promptDelegate
     }
 }
 
