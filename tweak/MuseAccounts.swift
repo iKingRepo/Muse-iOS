@@ -1,5 +1,16 @@
 import UIKit
 
+enum MuseAccountStatus {
+    case notOpened
+    case pendingRestore
+    case loading
+    case failed
+    case loggedIn
+    case loggedOut
+    case expired
+    case hibernated
+}
+
 struct MuseAccount: Codable {
     var id: String
     var name: String
@@ -7,6 +18,7 @@ struct MuseAccount: Codable {
     var tags: [String] = []
     var lastURL: String?
     var logged: Bool = false
+    var hibernated: Bool?
 
     var displayAvatar: String {
         let trimmed = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -161,6 +173,9 @@ enum MuseTheme {
     static let iconSearch = dynamic(light: rgb(0x8A, 0x91, 0x9E), dark: rgb(0x6F, 0x76, 0x80))
     static let blue = dynamic(light: rgb(0x2F, 0x7C, 0xF6), dark: rgb(0x3D, 0x7F, 0xFF))
     static let green = dynamic(light: rgb(0x28, 0xB4, 0x4D), dark: rgb(0x34, 0xC7, 0x59))
+    static let red = dynamic(light: rgb(0xE0, 0x3B, 0x3B), dark: rgb(0xFF, 0x5A, 0x5A))
+    static let orange = dynamic(light: rgb(0xE8, 0x8A, 0x1A), dark: rgb(0xF5, 0xA6, 0x2E))
+    static let purple = dynamic(light: rgb(0x8A, 0x5C, 0xD6), dark: rgb(0xA9, 0x83, 0xF0))
     static let line = dynamic(light: rgb(0xDC, 0xE1, 0xE8), dark: rgb(0x23, 0x26, 0x2D))
     static let dotOff = dynamic(light: rgb(0xB8, 0xBF, 0xC9), dark: rgb(0x4A, 0x4F, 0x57))
     static let rowActive = dynamic(light: rgb(0xE3, 0xEE, 0xFF), dark: rgb(0x1B, 0x27, 0x40))

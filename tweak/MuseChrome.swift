@@ -123,13 +123,12 @@ final class MuseAccountRow: UIView, UIGestureRecognizerDelegate {
         button.addTarget(self, action: action, for: .touchUpInside)
     }
 
-    func configure(account: MuseAccount, active: Bool) {
+    func configure(account: MuseAccount, active: Bool, status: MuseAccountStatus) {
         accountId = account.id
         avatar.configure(account: account, size: 40, showsDot: false, active: false)
         nameLabel.text = account.name
-        let opened = account.lastURL != nil
-        statusLabel.text = opened ? "已打开" : "未登录"
-        statusDot.backgroundColor = opened ? MuseTheme.green : MuseTheme.dotOff
+        statusLabel.text = status.museText
+        statusDot.backgroundColor = status.museColor
         activeBar.isHidden = !active
         activeBar.backgroundColor = MuseTheme.blue
         backgroundColor = active ? MuseTheme.rowActive : .clear
@@ -206,6 +205,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
     private var animationGeneration = 0
     private var accounts: [MuseAccount] = []
     private var currentId = ""
+    private var statuses: [String: MuseAccountStatus] = [:]
     private var rows: [MuseAccountRow] = []
 
     override init(frame: CGRect) {
@@ -347,9 +347,10 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         }
     }
 
-    func configure(accounts: [MuseAccount], currentId: String) {
+    func configure(accounts: [MuseAccount], currentId: String, statuses: [String: MuseAccountStatus]) {
         self.accounts = accounts
         self.currentId = currentId
+        self.statuses = statuses
         subtitleLabel.text = "\(accounts.count) 个账号 · 相互隔离"
         rebuildRows()
         setNeedsLayout()
@@ -392,7 +393,11 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
 
         for account in filtered {
             let row = MuseAccountRow(frame: .zero)
-            row.configure(account: account, active: account.id == currentId)
+            row.configure(
+                account: account,
+                active: account.id == currentId,
+                status: statuses[account.id] ?? .notOpened
+            )
             row.onSelect = { [weak self] in self?.onSelectAccount?(account.id) }
             row.onEdit = { [weak self] in self?.onEdit?(account.id) }
             row.onDelete = { [weak self] in self?.onDelete?(account.id) }
@@ -592,6 +597,35 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
             self.panel.layer.position = CGPoint(x: self.panelWidth / 2, y: self.panel.layer.position.y)
             self.dim.layer.opacity = 1
             CATransaction.commit()
+        }
+    }
+}
+
+
+extension MuseAccountStatus {
+    var museText: String {
+        switch self {
+        case .notOpened: return "未打开"
+        case .pendingRestore: return "待恢复"
+        case .loading: return "加载中…"
+        case .failed: return "加载失败"
+        case .loggedIn: return "已登录"
+        case .loggedOut: return "已打开 · 未登录"
+        case .expired: return "登录已过期"
+        case .hibernated: return "休眠"
+        }
+    }
+
+    var museColor: UIColor {
+        switch self {
+        case .notOpened: return MuseTheme.dotOff
+        case .pendingRestore: return MuseTheme.blue
+        case .loading: return MuseTheme.blue
+        case .failed: return MuseTheme.red
+        case .loggedIn: return MuseTheme.green
+        case .loggedOut: return MuseTheme.dotOff
+        case .expired: return MuseTheme.orange
+        case .hibernated: return MuseTheme.purple
         }
     }
 }

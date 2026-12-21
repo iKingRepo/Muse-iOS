@@ -36,6 +36,22 @@ enum MuseConfig {
         set { defaults.set(newValue, forKey: "sessionLimit") }
     }
 
+    static var preloadEnabled: Bool {
+        get {
+            if defaults.object(forKey: "preloadEnabled") == nil { return true }
+            return defaults.bool(forKey: "preloadEnabled")
+        }
+        set { defaults.set(newValue, forKey: "preloadEnabled") }
+    }
+
+    static var preloadBatchSize: Int {
+        get {
+            let value = defaults.integer(forKey: "preloadBatchSize")
+            return value > 0 ? value : 3
+        }
+        set { defaults.set(newValue, forKey: "preloadBatchSize") }
+    }
+
     static var launchMode: Int {
         get { defaults.object(forKey: "launchMode") as? Int ?? kLaunchModeHome }
         set { defaults.set(newValue, forKey: "launchMode") }
@@ -122,7 +138,7 @@ final class MuseProgressDelegate: NSObject, ProgressDelegate {
     }
 
     func onPageStop(session: GeckoSession, success: Bool) {
-        MuseWeb.shared.pageLoadingChanged(false, session: session)
+        MuseWeb.shared.pageStopped(session: session, success: success)
     }
 }
 
@@ -203,7 +219,12 @@ final class MuseWeb {
     private var bundles: [String: MuseSessionBundle] = [:]
     private var activeAccountIdValue: String?
     private var loadingByAccount: [String: Bool] = [:]
+    private var failedByAccount: Set<String> = []
+    private var loginStateByAccount: [String: MuseLoginState] = [:]
+    private var loginProbeGeneration = 0
     var onBackgroundColorChange: ((UIColor) -> Void)?
+    var onPageSettled: ((String) -> Void)?
+    var onStatusChanged: (() -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
     var onAccountChanged: (() -> Void)?
     weak var pageController: MusePageController?
@@ -229,8 +250,56 @@ final class MuseWeb {
     func pageLoadingChanged(_ loading: Bool, session: GeckoSession) {
         guard let bundle = bundles.values.first(where: { $0.session === session }) else { return }
         loadingByAccount[bundle.accountId] = loading
+        if loading {
+            failedByAccount.remove(bundle.accountId)
+        } else {
+            onPageSettled?(bundle.accountId)
+        }
         guard bundle.accountId == activeAccountIdValue else { return }
         onLoadingChange?(loading)
+    }
+
+    func pageStopped(session: GeckoSession, success: Bool) {
+        guard let bundle = bundles.values.first(where: { $0.session === session }) else { return }
+        if !success { failedByAccount.insert(bundle.accountId) }
+        pageLoadingChanged(false, session: session)
+        refreshLoginStates()
+    }
+
+    func isLoading(_ accountId: String) -> Bool {
+        loadingByAccount[accountId] == true
+    }
+
+    func status(for account: MuseAccount) -> MuseAccountStatus {
+        if account.hibernated == true { return .hibernated }
+        guard bundles[account.id] != nil else {
+            return account.lastURL != nil ? .pendingRestore : .notOpened
+        }
+        if loadingByAccount[account.id] == true { return .loading }
+        if failedByAccount.contains(account.id) { return .failed }
+        switch loginStateByAccount[account.id] ?? .unknown {
+        case .loggedIn: return .loggedIn
+        case .expired: return .expired
+        case .loggedOut: return .loggedOut
+        case .unknown: return account.lastURL != nil ? .loggedOut : .notOpened
+        }
+    }
+
+    func refreshLoginStates() {
+        let store = MuseAccountStore.shared
+        let accounts = store.accounts
+        guard !accounts.isEmpty else { return }
+        var contexts: [String: String] = [:]
+        for account in accounts {
+            contexts[account.id] = store.contextIds(for: account).safe
+        }
+        loginProbeGeneration += 1
+        let generation = loginProbeGeneration
+        MuseLoginProbe.shared.probe(contexts: contexts) { [weak self] states in
+            guard let self, generation == self.loginProbeGeneration else { return }
+            self.loginStateByAccount = states
+            self.onStatusChanged?()
+        }
     }
 
     func locationChanged(session: GeckoSession, url: String) {
@@ -246,21 +315,7 @@ final class MuseWeb {
         onAccountChanged?()
     }
 
-    func showAccount(_ account: MuseAccount, in geckoView: GeckoView) -> GeckoSession {
-        if let existing = bundles[account.id] {
-            existing.lastUsed = Date()
-            activeAccountIdValue = account.id
-            if geckoView.session !== existing.session {
-                geckoView.session = existing.session
-            }
-            existing.session.setActive(true)
-            onLoadingChange?(loadingByAccount[account.id] ?? false)
-            if let color = existing.lastBackgroundColor {
-                onBackgroundColorChange?(color)
-            }
-            return existing.session
-        }
-
+    private func makeBundle(for account: MuseAccount) -> MuseSessionBundle {
         let websiteMode = MuseUserAgent.websiteMode()
         let context = MuseAccountStore.shared.contextIds(for: account)
         let settings = GeckoSessionSettings(
@@ -286,7 +341,7 @@ final class MuseWeb {
         museLog("session id=\(museSessionId)")
         // Enable GeckoViewPrompter only after the A1-stable open path.
         newSession.promptDelegate = uploadDelegate
-        let bundle = MuseSessionBundle(
+        return MuseSessionBundle(
             accountId: account.id,
             session: newSession,
             navDelegate: delegate,
@@ -295,19 +350,52 @@ final class MuseWeb {
             progressDelegate: progressDelegate,
             uploadDelegate: uploadDelegate
         )
-        bundles[account.id] = bundle
+    }
 
+    func showAccount(_ account: MuseAccount, in geckoView: GeckoView) -> GeckoSession {
+        if let existing = bundles[account.id] {
+            existing.lastUsed = Date()
+            activeAccountIdValue = account.id
+            if geckoView.session !== existing.session {
+                geckoView.session = existing.session
+            }
+            existing.session.setActive(true)
+            onLoadingChange?(loadingByAccount[account.id] ?? false)
+            if let color = existing.lastBackgroundColor {
+                onBackgroundColorChange?(color)
+            }
+            refreshLoginStates()
+            return existing.session
+        }
+
+        let bundle = makeBundle(for: account)
+        bundles[account.id] = bundle
         activeAccountIdValue = account.id
-        geckoView.session = newSession
-        newSession.setActive(true)
+        geckoView.session = bundle.session
+        bundle.session.setActive(true)
         evictIfNeeded(keeping: account.id)
 
         let url = account.lastURL ?? "https://muse.ai/"
         loadingByAccount[account.id] = true
         onLoadingChange?(true)
-        newSession.load(url)
+        bundle.session.load(url)
         museLog("session open account=\(account.id) url=\(url)")
-        return newSession
+        refreshLoginStates()
+        return bundle.session
+    }
+
+    @discardableResult
+    func preloadAccount(_ account: MuseAccount) -> GeckoSession? {
+        if let existing = bundles[account.id] { return existing.session }
+        let bundle = makeBundle(for: account)
+        bundles[account.id] = bundle
+        evictIfNeeded(keeping: activeAccountIdValue ?? account.id)
+
+        let url = account.lastURL ?? "https://muse.ai/"
+        loadingByAccount[account.id] = true
+        bundle.session.load(url)
+        museLog("session preload account=\(account.id) url=\(url)")
+        return bundle.session
     }
 
     private func evictIfNeeded(keeping accountId: String) {
@@ -320,6 +408,8 @@ final class MuseWeb {
             victim.session.close()
             bundles.removeValue(forKey: victim.accountId)
             loadingByAccount.removeValue(forKey: victim.accountId)
+            failedByAccount.remove(victim.accountId)
+            loginStateByAccount.removeValue(forKey: victim.accountId)
             museLog("session evict account=\(victim.accountId)")
         }
     }
@@ -331,6 +421,8 @@ final class MuseWeb {
             }
             bundle.session.close()
             loadingByAccount.removeValue(forKey: account.id)
+            failedByAccount.remove(account.id)
+            loginStateByAccount.removeValue(forKey: account.id)
         }
         let context = MuseAccountStore.shared.contextIds(for: account)
         let message: [String: Any?] = ["contextId": context.safe]
@@ -385,6 +477,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     private var currentBackgroundColor: UIColor = .systemBackground
     private var isLoading = false
     private var pinchLogged = false
+    private var statusTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -460,6 +553,18 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
             name: UIResponder.keyboardWillHideNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleMemoryWarning),
+            name: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAppBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
         refreshChrome()
     }
 
@@ -480,18 +585,62 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         MuseWeb.shared.onAccountChanged = { [weak self] in
             self?.refreshChrome()
         }
+        MuseWeb.shared.onStatusChanged = { [weak self] in
+            self?.refreshChrome()
+        }
+        MuseWeb.shared.onPageSettled = { accountId in
+            MusePreloader.shared.accountSettled(accountId)
+        }
         let account = MuseAccountStore.shared.current
         if !MuseWeb.shared.hasSession(for: account.id) {
             setLoading(true)
         }
         _ = MuseWeb.shared.showAccount(account, in: geckoView)
         refreshChrome()
+        MuseWeb.shared.refreshLoginStates()
+        MusePreloader.shared.start(
+            accounts: MuseAccountStore.shared.accounts,
+            currentId: account.id,
+            in: geckoView
+        )
     }
 
     func refreshChrome() {
         let store = MuseAccountStore.shared
         store.loadIfNeeded()
-        sidebar.configure(accounts: store.accounts, currentId: store.currentId)
+        var statuses: [String: MuseAccountStatus] = [:]
+        for account in store.accounts {
+            statuses[account.id] = MuseWeb.shared.status(for: account)
+        }
+        sidebar.configure(accounts: store.accounts, currentId: store.currentId, statuses: statuses)
+    }
+
+    @objc private func handleMemoryWarning() {
+        MusePreloader.shared.cancel()
+    }
+
+    @objc private func handleAppBackground() {
+        MusePreloader.shared.cancel()
+    }
+
+    private func startStatusPolling() {
+        statusTimer?.invalidate()
+        statusTimer = Timer.scheduledTimer(
+            timeInterval: 10,
+            target: self,
+            selector: #selector(statusTimerFired),
+            userInfo: nil,
+            repeats: true
+        )
+    }
+
+    private func stopStatusPolling() {
+        statusTimer?.invalidate()
+        statusTimer = nil
+    }
+
+    @objc private func statusTimerFired() {
+        MuseWeb.shared.refreshLoginStates()
     }
 
     func applyBackgroundColor(_ color: UIColor) {
@@ -552,12 +701,15 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         isSidebarVisible = true
         sidebar.frame = view.bounds
         sidebar.show(animated: true)
+        MuseWeb.shared.refreshLoginStates()
+        startStatusPolling()
         museLog("sidebar open")
     }
 
     func closeSidebar(animated: Bool) {
         guard isSidebarVisible else { return }
         isSidebarVisible = false
+        stopStatusPolling()
         sidebar.hide(animated: animated)
         museLog("sidebar close")
     }
@@ -770,6 +922,93 @@ final class MuseOverlayWindow: UIWindow {
     override var canBecomeKey: Bool { false }
 }
 
+@MainActor
+final class MusePreloader {
+    static let shared = MusePreloader()
+
+    private weak var geckoView: GeckoView?
+    private var queue: [String] = []
+    private var activeBatch: Set<String> = []
+    private var running = false
+    private var generation = 0
+    private var timeoutWork: DispatchWorkItem?
+
+    func start(accounts: [MuseAccount], currentId: String, in geckoView: GeckoView) {
+        self.geckoView = geckoView
+        guard MuseConfig.preloadEnabled else { return }
+        generation += 1
+        queue = [currentId] + accounts.map(\.id).filter { $0 != currentId }
+        activeBatch.removeAll()
+        running = true
+        museLog("preload start accounts=\(queue.count) batch=\(MuseConfig.preloadBatchSize)")
+        runNextBatch()
+    }
+
+    func cancel() {
+        guard running || !queue.isEmpty || !activeBatch.isEmpty else { return }
+        generation += 1
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        queue.removeAll()
+        activeBatch.removeAll()
+        running = false
+        museLog("preload cancelled")
+    }
+
+    func accountSettled(_ accountId: String) {
+        guard activeBatch.contains(accountId) else { return }
+        activeBatch.remove(accountId)
+        if activeBatch.isEmpty { finishBatch() }
+    }
+
+    private func runNextBatch() {
+        guard running else { return }
+        guard !queue.isEmpty else {
+            running = false
+            museLog("preload done")
+            return
+        }
+        let size = max(1, MuseConfig.preloadBatchSize)
+        let batch = Array(queue.prefix(size))
+        queue.removeFirst(batch.count)
+        activeBatch = Set(batch)
+
+        for accountId in batch {
+            guard let account = MuseAccountStore.shared.account(id: accountId) else {
+                activeBatch.remove(accountId)
+                continue
+            }
+            if MuseWeb.shared.hasSession(for: accountId) {
+                if !MuseWeb.shared.isLoading(accountId) { activeBatch.remove(accountId) }
+            } else {
+                MuseWeb.shared.preloadAccount(account)
+            }
+        }
+
+        if activeBatch.isEmpty {
+            runNextBatch()
+            return
+        }
+
+        let generation = self.generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.running, generation == self.generation else { return }
+            museLog("preload timeout remaining=\(self.activeBatch.count)")
+            self.activeBatch.removeAll()
+            self.finishBatch()
+        }
+        timeoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+        museLog("preload batch ids=\(batch.joined(separator: ","))")
+    }
+
+    private func finishBatch() {
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        runNextBatch()
+    }
+}
+
 final class MuseBallWindow: UIWindow {
     override var canBecomeKey: Bool { false }
 
@@ -884,8 +1123,9 @@ final class MuseBallController: UIViewController {
     private func clampBall() {
         guard ballView.frame.width > 0 else { return }
         let safe = safeBounds()
-        let hw = ballSize.width / 2
-        let hh = ballSize.height / 2
+        let scale = max(1, ballView.transform.a)
+        let hw = ballSize.width * scale / 2
+        let hh = ballSize.height * scale / 2
         var center = ballView.center
         center.x = max(safe.minX + hw, min(center.x, safe.maxX - hw))
         center.y = max(safe.minY + hh, min(center.y, safe.maxY - hh))
@@ -971,12 +1211,30 @@ final class MuseBallController: UIViewController {
         if gesture.state == .began {
             idleTimer?.invalidate()
             idleTimer = nil
+            UIView.animate(
+                withDuration: 0.15,
+                delay: 0,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                self.ballView.transform = CGAffineTransform(scaleX: 1.12, y: 1.12)
+            }
         }
         let translation = gesture.translation(in: view)
         ballView.center = CGPoint(x: ballView.center.x + translation.x, y: ballView.center.y + translation.y)
         gesture.setTranslation(.zero, in: view)
         clampBall()
         if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed {
+            let dropped = gesture.state == .ended
+            if dropped { MuseHaptic.medium() }
+            UIView.animate(
+                withDuration: 0.18,
+                delay: 0,
+                usingSpringWithDamping: 0.72,
+                initialSpringVelocity: 0.45,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                self.ballView.transform = .identity
+            }
             let center = ballView.center
             let safe = safeBounds()
             let vx = gesture.velocity(in: view).x
@@ -987,8 +1245,8 @@ final class MuseBallController: UIViewController {
             } else if center.x >= safe.maxX - ballSize.width / 2 - edgeGap || (vx > 500 && center.x > safe.maxX - ballSize.width * 1.6) {
                 side = 2
             }
-            if side != 0 && gesture.state == .ended {
-                dock(side: side, y: center.y, haptic: true)
+            if side != 0 && dropped {
+                dock(side: side, y: center.y, haptic: false)
             } else {
                 saveBallPosition()
                 scheduleIdleDock()
@@ -1017,6 +1275,7 @@ final class MuseBallController: UIViewController {
             self.ballView.image = targetImage
             self.ballView.frame = targetFrame
         } completion: { _ in
+            self.ballView.transform = .identity
             self.isDocking = false
             self.hiddenSide = side
             self.placed = true
