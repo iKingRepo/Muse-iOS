@@ -306,6 +306,106 @@ function quotaFromSubscription(sub) {
   };
 }
 
+function quotaFromText(text) {
+  if (!text || (text.indexOf("subscription") === -1 && text.indexOf("usageRowValueLabel") === -1 &&
+      text.indexOf("topupBalance") === -1)) {
+    return null;
+  }
+  let direct = null;
+  try {
+    direct = JSON.parse(text);
+  } catch (e) {
+  }
+  if (direct) {
+    const sub = findSubscription(direct, 0);
+    const quota = quotaFromSubscription(sub);
+    if (quota) {
+      return quota;
+    }
+  }
+  for (const line of String(text).split("\n")) {
+    const idx = line.indexOf("{");
+    if (idx < 0) {
+      continue;
+    }
+    try {
+      const sub = findSubscription(JSON.parse(line.slice(idx)), 0);
+      const quota = quotaFromSubscription(sub);
+      if (quota) {
+        return quota;
+      }
+    } catch (e) {
+    }
+  }
+  return null;
+}
+
+function installQuotaHook(win) {
+  try {
+    const raw = win.wrappedJSObject;
+    if (!raw || raw.__museProfileHooked) {
+      return;
+    }
+    const original = raw.fetch;
+    if (typeof original !== "function") {
+      return;
+    }
+    const hook = function (...args) {
+      const result = original.apply(this, args);
+      try {
+        result.then((response) => {
+          try {
+            const contentType = (response.headers && response.headers.get &&
+              response.headers.get("content-type")) || "";
+            if (contentType.indexOf("text/x-component") !== -1 ||
+                contentType.indexOf("application/json") !== -1) {
+              response.clone().text().then((text) => {
+                try {
+                  const list = raw.__museQuotaTexts || (raw.__museQuotaTexts = []);
+                  list.push(String(text));
+                  if (list.length > 6) {
+                    list.shift();
+                  }
+                } catch (e) {
+                }
+              }).catch(() => {});
+            }
+          } catch (e) {
+          }
+          return response;
+        });
+      } catch (e) {
+      }
+      return result;
+    };
+    if (typeof Cu !== "undefined" && Cu.exportFunction) {
+      raw.fetch = Cu.exportFunction(hook, raw, { defineAs: "fetch" });
+    } else {
+      raw.fetch = hook;
+    }
+    raw.__museProfileHooked = true;
+  } catch (e) {
+  }
+}
+
+function scanCaptured(win) {
+  try {
+    const raw = win.wrappedJSObject;
+    const texts = raw && raw.__museQuotaTexts;
+    if (!Array.isArray(texts)) {
+      return null;
+    }
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const quota = quotaFromText(texts[i]);
+      if (quota) {
+        return quota;
+      }
+    }
+  } catch (e) {
+  }
+  return null;
+}
+
 function scanNextData(win) {
   try {
     const raw = (win.wrappedJSObject && win.wrappedJSObject.__next_f) || win.__next_f;
@@ -315,23 +415,9 @@ function scanNextData(win) {
     for (const item of raw) {
       const text = Array.isArray(item) && typeof item[1] === "string" ? item[1] :
         typeof item === "string" ? item : "";
-      if (!text || (text.indexOf("subscription") === -1 && text.indexOf("usageRowValueLabel") === -1 &&
-          text.indexOf("topupBalance") === -1)) {
-        continue;
-      }
-      for (const line of text.split("\n")) {
-        const idx = line.indexOf("{");
-        if (idx < 0) {
-          continue;
-        }
-        try {
-          const sub = findSubscription(JSON.parse(line.slice(idx)), 0);
-          const quota = quotaFromSubscription(sub);
-          if (quota) {
-            return quota;
-          }
-        } catch (e) {
-        }
+      const quota = quotaFromText(text);
+      if (quota) {
+        return quota;
       }
     }
   } catch (e) {
@@ -374,7 +460,11 @@ function scanDom(win) {
 export class MuseProfileChild extends GeckoViewActorChild {
   handleEvent(event) {
     if (event.type === "pageshow" || event.type === "DOMContentLoaded") {
-      this.scheduleScan(800);
+      try {
+        installQuotaHook(this.contentWindow);
+      } catch (e) {
+      }
+      this.scheduleScan(500);
     }
   }
 
@@ -421,6 +511,7 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this.scheduleScan(700);
       return;
     }
+    installQuotaHook(win);
 
     let name = "";
     let avatar = "";
@@ -435,8 +526,14 @@ export class MuseProfileChild extends GeckoViewActorChild {
 
     let quota = null;
     try {
-      quota = scanNextData(win);
+      quota = scanCaptured(win);
     } catch (e) {
+    }
+    if (!quota) {
+      try {
+        quota = scanNextData(win);
+      } catch (e) {
+      }
     }
     if (!quota) {
       try {
