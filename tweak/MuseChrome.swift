@@ -421,16 +421,16 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addCard.layer.shadowOffset = CGSize(width: 0, height: 3)
         addCard.clipsToBounds = false
         addCard.addTarget(self, action: #selector(addTapped), for: .touchUpInside)
-        panel.addSubview(addCard)
+        scrollView.addSubview(addCard)
 
         addCircle.backgroundColor = MuseTheme.blue.withAlphaComponent(0.14)
-        addCircle.layer.cornerRadius = 18
+        addCircle.layer.cornerRadius = 20
         addCircle.isUserInteractionEnabled = false
         addCard.addSubview(addCircle)
 
         addPlus.image = UIImage(
             systemName: "plus",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
         )
         addPlus.tintColor = MuseTheme.blue
         addPlus.isUserInteractionEnabled = false
@@ -600,7 +600,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
         let bottomSafe = safeAreaInsets.bottom
-        let addHeight: CGFloat = 72
+        let addHeight: CGFloat = cardHeight
         let gap: CGFloat = 10
         let scrollTop = searchBox.frame.maxY + 10
         let scrollBottom = bounds.height - bottomSafe - 2
@@ -617,26 +617,22 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
                 height: cardHeight
             )
         }
-        let contentHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
-        scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
-        emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
-
-        let followHeight = cards.isEmpty ? 58 : contentHeight
-        let naturalY = scrollTop + followHeight + gap
-        let pinnedY = scrollBottom - addHeight
-        let isPinned = naturalY > pinnedY
+        let cardsHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
+        let addY = cards.isEmpty ? 58 : cardsHeight + gap
         addCard.frame = CGRect(
             x: 12,
-            y: min(naturalY, pinnedY),
+            y: addY,
             width: panelWidth - 24,
             height: addHeight
         )
-        scrollView.contentInset.bottom = isPinned ? addHeight + gap : 0
-        scrollView.verticalScrollIndicatorInsets.bottom = scrollView.contentInset.bottom
+        let contentHeight = addY + addHeight + 12
+        scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
+        emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
+        scrollView.contentInset = .zero
+        scrollView.verticalScrollIndicatorInsets = .zero
         layoutAddCard()
         layoutScrollFades()
         updateScrollFades()
-        panel.bringSubviewToFront(addCard)
     }
 
     private func layoutScrollFades() {
@@ -650,7 +646,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         fadeContainer.frame = scrollView.frame
         fadeContainer.isHidden = scrollView.bounds.height <= 0
         panel.bringSubviewToFront(fadeContainer)
-        panel.bringSubviewToFront(addCard)
         topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
@@ -671,9 +666,9 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
 
     private func updateScrollFades() {
         let offset = scrollView.contentOffset.y
-        let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         topFade.isHidden = offset <= 2
-        bottomFade.isHidden = maxY <= 2
+        let addCardVisible = scrollView.contentOffset.y + scrollView.bounds.height > addCard.frame.minY + 4
+        bottomFade.isHidden = scrollView.contentSize.height <= 2 || addCardVisible
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -683,7 +678,15 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private func updateAddSubtitle() {
         let loggedIn = accounts.filter { statuses[$0.id] == .loggedIn }.count
         let notLoggedIn = max(0, accounts.count - loggedIn)
-        addSub.text = "已登录 \(loggedIn) 个 · 未登录 \(notLoggedIn) 个"
+        if accounts.isEmpty {
+            addSub.isHidden = true
+        } else if notLoggedIn == 0 {
+            addSub.isHidden = false
+            addSub.text = "已登录 \(loggedIn) 个"
+        } else {
+            addSub.isHidden = false
+            addSub.text = "已登录 \(loggedIn) 个 · 未登录 \(notLoggedIn) 个"
+        }
     }
 
     private func updateAddTitle() {
@@ -691,16 +694,32 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     private func layoutAddCard() {
+        let height = addCard.bounds.height
         addCard.layer.shadowPath = UIBezierPath(
             roundedRect: addCard.bounds, cornerRadius: 20
         ).cgPath
 
-        addCircle.frame = CGRect(x: 12, y: (addCard.bounds.height - 36) / 2, width: 36, height: 36)
-        addPlus.frame = CGRect(x: addCircle.frame.midX - 8, y: addCircle.frame.midY - 8, width: 16, height: 16)
-        let textX: CGFloat = 58
-        let textWidth = max(0, addCard.bounds.width - textX - 10)
-        addTitle.frame = CGRect(x: textX, y: 14, width: textWidth, height: 20)
-        addSub.frame = CGRect(x: textX, y: 34, width: textWidth, height: 18)
+        let plusSize: CGFloat = 40
+        addCircle.frame = CGRect(
+            x: 12, y: (height - plusSize) / 2,
+            width: plusSize, height: plusSize
+        )
+        addPlus.frame = CGRect(
+            x: addCircle.frame.midX - 9, y: addCircle.frame.midY - 9,
+            width: 18, height: 18
+        )
+
+        let textX: CGFloat = 66
+        let textWidth = max(0, addCard.bounds.width - textX - 12)
+        if addSub.isHidden {
+            addTitle.frame = CGRect(x: textX, y: (height - 20) / 2, width: textWidth, height: 20)
+            addSub.frame = .zero
+        } else {
+            let blockHeight: CGFloat = 40
+            let top = (height - blockHeight) / 2
+            addTitle.frame = CGRect(x: textX, y: top, width: textWidth, height: 20)
+            addSub.frame = CGRect(x: textX, y: top + 22, width: textWidth, height: 18)
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
