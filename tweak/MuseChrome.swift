@@ -444,7 +444,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         dim.frame = bounds
-        panelWidth = min(274, bounds.width * 0.82)
+        panelWidth = min(330, bounds.width * 0.88)
         let keepOffscreen = panel.layer.position.x < 0
         panel.frame = CGRect(x: 0, y: 0, width: panelWidth, height: bounds.height)
         if keepOffscreen {
@@ -478,9 +478,9 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         scrollView.frame = CGRect(x: 0, y: scrollTop, width: panelWidth, height: max(0, scrollBottom - scrollTop))
 
         for (index, row) in rows.enumerated() {
-            row.frame = CGRect(x: 10, y: CGFloat(index) * 66, width: panelWidth - 20, height: 64)
+            row.frame = CGRect(x: 10, y: CGFloat(index) * 122, width: panelWidth - 20, height: 114)
         }
-        scrollView.contentSize = CGSize(width: panelWidth, height: max(0, CGFloat(rows.count) * 66 + 4))
+        scrollView.contentSize = CGSize(width: panelWidth, height: max(0, CGFloat(rows.count) * 122 + 4))
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
     }
 
@@ -626,6 +626,20 @@ extension MuseAccountStatus {
         case .loggedOut: return MuseTheme.dotOff
         case .expired: return MuseTheme.orange
         case .hibernated: return MuseTheme.purple
+        }
+    }
+}
+
+
+extension MuseAccountStatus {
+    var musePillColor: UIColor {
+        switch self {
+        case .loggedIn: return MuseTheme.greenPill
+        case .loading, .pendingRestore: return MuseTheme.bluePill
+        case .failed: return MuseTheme.redPill
+        case .expired: return MuseTheme.orangePill
+        case .hibernated: return MuseTheme.purplePill
+        case .loggedOut, .notOpened: return MuseTheme.grayPill
         }
     }
 }

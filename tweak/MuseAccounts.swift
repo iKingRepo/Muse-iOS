@@ -19,6 +19,19 @@ struct MuseAccount: Codable {
     var lastURL: String?
     var logged: Bool = false
     var hibernated: Bool?
+    var onlineName: String?
+    var avatarDataURL: String?
+    var quotaFreePercent: Int?
+    var quotaResetText: String?
+    var quotaExtraText: String?
+    var quotaExtraPercent: Int?
+
+    var displayName: String {
+        if let online = onlineName?.trimmingCharacters(in: .whitespacesAndNewlines), !online.isEmpty {
+            return online
+        }
+        return name
+    }
 
     var displayAvatar: String {
         let trimmed = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -182,4 +195,28 @@ enum MuseTheme {
     static let inputBackground = dynamic(light: UIColor.white, dark: rgb(0x0F, 0x11, 0x14))
     static let addBackground = dynamic(light: rgb(0xFB, 0xFC, 0xFE), dark: rgb(0x16, 0x18, 0x1D))
     static let addStroke = dynamic(light: rgb(0xC5, 0xD0, 0xDF), dark: rgb(0x2E, 0x39, 0x47))
+    static let sidebarBackground = dynamic(light: rgb(0xF3, 0xF4, 0xF9), dark: rgb(0x0F, 0x11, 0x15))
+    static let cardBackground = dynamic(light: UIColor.white, dark: rgb(0x1B, 0x1E, 0x25))
+    static let cardActive = dynamic(light: rgb(0xED, 0xF4, 0xFF), dark: rgb(0x17, 0x26, 0x42))
+    static let cardBorder = dynamic(light: rgb(0xE8, 0xEB, 0xF3), dark: rgb(0x24, 0x28, 0x31))
+    static let cardActiveBorder = dynamic(light: rgb(0x9C, 0xC0, 0xFF), dark: rgb(0x37, 0x60, 0xA6))
+    static let barTrack = dynamic(light: rgb(0xE5, 0xE9, 0xF1), dark: rgb(0x2C, 0x30, 0x3B))
+    static let sidebarFill = dynamic(light: rgb(0xE9, 0xEC, 0xF4), dark: rgb(0x1B, 0x1E, 0x25))
+
+    static func rgba(_ r: Int, _ g: Int, _ b: Int, _ a: CGFloat) -> UIColor {
+        UIColor(red: CGFloat(r) / 255.0, green: CGFloat(g) / 255.0, blue: CGFloat(b) / 255.0, alpha: a)
+    }
+
+    static let greenPill = dynamic(light: rgba(40, 180, 77, 0.15), dark: rgba(52, 199, 89, 0.18))
+    static let bluePill = dynamic(light: rgba(47, 124, 246, 0.14), dark: rgba(88, 150, 255, 0.18))
+    static let grayPill = dynamic(light: rgba(120, 128, 142, 0.13), dark: rgba(140, 148, 162, 0.16))
+    static let orangePill = dynamic(light: rgba(232, 138, 26, 0.16), dark: rgba(245, 166, 48, 0.18))
+    static let purplePill = dynamic(light: rgba(138, 92, 214, 0.16), dark: rgba(166, 129, 236, 0.18))
+    static let redPill = dynamic(light: rgba(224, 59, 59, 0.14), dark: rgba(255, 92, 92, 0.18))
+    static let greenText = dynamic(light: rgb(0x1F, 0x9E, 0x46), dark: rgb(0x52, 0xC7, 0x69))
+    static let blueText = dynamic(light: rgb(0x2F, 0x7C, 0xF6), dark: rgb(0x6B, 0xA8, 0xFF))
+    static let orangeText = dynamic(light: rgb(0xD1, 0x79, 0x0E), dark: rgb(0xF5, 0xA6, 0x30))
+    static let purpleText = dynamic(light: rgb(0x7C, 0x4F, 0xD0), dark: rgb(0xB0, 0x8A, 0xEC))
+    static let redText = dynamic(light: rgb(0xD6, 0x36, 0x36), dark: rgb(0xFF, 0x6E, 0x6E))
+    static let grayText = dynamic(light: rgb(0x6B, 0x72, 0x80), dark: rgb(0x9A, 0xA2, 0xB2))
 }
