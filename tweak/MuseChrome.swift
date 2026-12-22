@@ -328,6 +328,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let addCard = UIControl()
     private var addCardNaturalY: CGFloat = 0
     private var addCardPinnedY: CGFloat = 0
+    private var addCardOverflows = false
     private let addCircle = UIView()
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
@@ -622,16 +623,21 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let addY = (cards.isEmpty ? 58 : cardsHeight) + gap
         addCardNaturalY = scrollTop + addY
         addCardPinnedY = scrollBottom - addHeight
+        addCardOverflows = addCardNaturalY + addHeight > scrollBottom
         addCard.frame = CGRect(
             x: 12,
-            y: addCardNaturalY,
+            y: addCardOverflows ? addCardPinnedY : addCardNaturalY,
             width: panelWidth - 24,
             height: addHeight
         )
-        let contentHeight = addY + addHeight + 2
-        scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
-        scrollView.contentInset = .zero
-        scrollView.verticalScrollIndicatorInsets = .zero
+        if addCardOverflows {
+            scrollView.contentSize = CGSize(width: panelWidth, height: cardsHeight)
+            scrollView.contentInset.bottom = addHeight + gap
+        } else {
+            scrollView.contentSize = CGSize(width: panelWidth, height: addY + addHeight + 2)
+            scrollView.contentInset = .zero
+        }
+        scrollView.verticalScrollIndicatorInsets.bottom = scrollView.contentInset.bottom
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
         layoutAddCard()
         layoutScrollFades()
@@ -683,15 +689,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     private func updateAddCardPosition() {
-        let offset = scrollView.contentOffset.y
-        let maxOffset = max(0, scrollView.contentSize.height - scrollView.bounds.height)
-        let overflows = scrollView.contentSize.height > scrollView.bounds.height + 2
-        var y = addCardNaturalY - offset
-        if overflows {
-            if offset >= maxOffset - 1 {
-                y = addCardPinnedY
-            }
-        } else if y + addCard.bounds.height > scrollView.frame.maxY {
+        if addCardOverflows {
+            addCard.frame.origin.y = addCardPinnedY
+            return
+        }
+        var y = addCardNaturalY - scrollView.contentOffset.y
+        if y + addCard.bounds.height > scrollView.frame.maxY {
             y = scrollView.frame.maxY - addCard.bounds.height
         }
         addCard.frame.origin.y = y
