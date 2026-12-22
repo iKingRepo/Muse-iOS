@@ -31,7 +31,8 @@ enum MuseConfig {
     static var sessionLimit: Int {
         get {
             let value = defaults.integer(forKey: "sessionLimit")
-            return value > 0 ? value : 6
+            let configured = value > 0 ? value : 6
+            return max(configured, MuseAccountStore.shared.accounts.count)
         }
         set { defaults.set(newValue, forKey: "sessionLimit") }
     }
@@ -959,7 +960,6 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     private func reloadMuse() {
-        MuseHaptic.light()
         setLoading(true)
         MuseWeb.shared.reload()
         closeSidebar(animated: true)
