@@ -413,12 +413,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         scrollView.addSubview(emptyLabel)
 
         addCard.backgroundColor = MuseTheme.cardBackground
-        addCard.layer.cornerRadius = 20
-        addCard.layer.borderWidth = 0.7
+        addCard.layer.cornerRadius = 22
+        addCard.layer.borderWidth = 1
         addCard.layer.borderColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
         addCard.layer.shadowColor = UIColor.black.cgColor
-        addCard.layer.shadowOpacity = 0.05
-        addCard.layer.shadowRadius = 12
+        addCard.layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.0 : 0.10
+        addCard.layer.shadowRadius = 7
         addCard.layer.shadowOffset = CGSize(width: 0, height: 3)
         addCard.clipsToBounds = false
         addCard.addTarget(self, action: #selector(addTapped), for: .touchUpInside)
@@ -501,6 +501,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         emptyLabel.textColor = MuseTheme.textDim
         addCard.backgroundColor = MuseTheme.cardBackground
         addCard.layer.borderColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
+        addCard.layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.0 : 0.10
         addPlus.tintColor = MuseTheme.blue
         updateAddTitle()
         addSub.textColor = MuseTheme.textMuted
@@ -700,7 +701,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private func layoutAddCard() {
         let height = addCard.bounds.height
         addCard.layer.shadowPath = UIBezierPath(
-            roundedRect: addCard.bounds, cornerRadius: 20
+            roundedRect: addCard.bounds, cornerRadius: 22
         ).cgPath
 
         let plusSize: CGFloat = 36
