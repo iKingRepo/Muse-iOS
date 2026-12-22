@@ -326,6 +326,9 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let bottomFade = CAGradientLayer()
     private let emptyLabel = UILabel()
     private let addCard = UIControl()
+    private var addCardNaturalY: CGFloat = 0
+    private var addCardPinnedY: CGFloat = 0
+    private var addCardPinned = false
     private let addCircle = UIView()
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
@@ -621,9 +624,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let naturalY = scrollTop + followHeight + gap
         let pinnedY = scrollBottom - addHeight
         let isPinned = naturalY > pinnedY
+        addCardNaturalY = naturalY
+        addCardPinnedY = pinnedY
+        addCardPinned = isPinned
         addCard.frame = CGRect(
             x: 12,
-            y: min(naturalY, pinnedY),
+            y: isPinned ? pinnedY : naturalY - scrollView.contentOffset.y,
             width: panelWidth - 24,
             height: addHeight
         )
@@ -675,7 +681,16 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateAddCardPosition()
         updateScrollFades()
+    }
+
+    private func updateAddCardPosition() {
+        if addCardPinned {
+            addCard.frame.origin.y = addCardPinnedY
+        } else {
+            addCard.frame.origin.y = addCardNaturalY - scrollView.contentOffset.y
+        }
     }
 
     private func updateAddSubtitle() {
