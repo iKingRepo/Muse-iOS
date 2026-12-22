@@ -85,6 +85,7 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         )
         moreButton.tintColor = MuseTheme.iconPrimary
         moreButton.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: moreButton, scale: 0.94)
 
         for label in [freeTitle, freeSub, extraTitle, extraSub] {
             label.font = .systemFont(ofSize: 10.5, weight: .regular)
@@ -271,7 +272,10 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         extraFill.frame = CGRect(x: rightX, y: barY, width: extraWidth, height: barH)
     }
 
-    @objc private func selectTapped() { onSelect?() }
+    @objc private func selectTapped() {
+        MuseHaptic.light()
+        onSelect?()
+    }
     @objc private func moreTapped() { onMore?() }
     @objc private func longPressed(_ gesture: UILongPressGestureRecognizer) {
         if gesture.state == .began { onLongPress?() }
@@ -320,7 +324,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let settingsButton = UIButton(type: .system)
     private let searchBox = UIView()
     private let refreshHeader = UIView()
-    private let refreshIcon = UIImageView()
     private let refreshSpinner = UIActivityIndicatorView(style: .medium)
     private let refreshLabel = UILabel()
     private let refreshThreshold: CGFloat = 64
@@ -411,18 +414,13 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         refreshHeader.isUserInteractionEnabled = false
         refreshHeader.alpha = 0
         panel.addSubview(refreshHeader)
-        refreshIcon.image = UIImage(
-            systemName: "arrow.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        )
-        refreshIcon.tintColor = MuseTheme.iconPrimary
-        refreshHeader.addSubview(refreshIcon)
         refreshSpinner.color = MuseTheme.iconPrimary
         refreshSpinner.hidesWhenStopped = true
         refreshHeader.addSubview(refreshSpinner)
         refreshLabel.text = "下拉刷新"
         refreshLabel.textColor = MuseTheme.textMuted
         refreshLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        refreshLabel.textAlignment = .center
         refreshHeader.addSubview(refreshLabel)
 
         fadeContainer.backgroundColor = .clear
@@ -452,6 +450,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addCard.layer.shadowOffset = CGSize(width: 0, height: 3)
         addCard.clipsToBounds = false
         addCard.addTarget(self, action: #selector(addTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: addCard, scale: 0.985)
         panel.addSubview(addCard)
 
         addCircle.backgroundColor = MuseTheme.blue.withAlphaComponent(0.14)
@@ -491,6 +490,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         button.backgroundColor = MuseTheme.sidebarFill
         button.layer.cornerRadius = 17
         button.addTarget(self, action: action, for: .touchUpInside)
+        MusePressFeedback.attach(to: button, scale: 0.94)
     }
 
     func applyBackgroundColor(_ color: UIColor) {
@@ -524,7 +524,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchBox.backgroundColor = MuseTheme.sidebarFill
         searchIcon.tintColor = MuseTheme.iconSearch
         searchField.textColor = MuseTheme.textPrimary
-        refreshIcon.tintColor = MuseTheme.iconPrimary
         refreshSpinner.color = MuseTheme.iconPrimary
         refreshLabel.textColor = MuseTheme.textMuted
         searchField.attributedPlaceholder = NSAttributedString(
@@ -641,11 +640,9 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let addHeight: CGFloat = 72
         let gap: CGFloat = 10
         let scrollTop = searchBox.frame.maxY + 10
+        let topInset: CGFloat = isRefreshingList ? 44 : 0
         refreshHeader.frame = CGRect(x: 0, y: scrollTop - 44, width: panelWidth, height: 44)
-        let refreshCenterX = panelWidth / 2
-        refreshIcon.frame = CGRect(x: refreshCenterX - 66, y: 14, width: 16, height: 16)
-        refreshSpinner.frame = CGRect(x: refreshCenterX - 68, y: 12, width: 20, height: 20)
-        refreshLabel.frame = CGRect(x: refreshCenterX - 42, y: 12, width: 140, height: 20)
+        layoutRefreshHeader()
         if isRefreshingList {
             refreshHeader.frame.origin.y = scrollTop
             refreshHeader.alpha = 1
@@ -664,7 +661,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         }
         let cardsHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
         let addY = (cards.isEmpty ? 58 : cardsHeight) + gap
-        addCardNaturalY = scrollTop + addY
+        addCardNaturalY = scrollTop + addY + topInset
         addCardPinnedY = scrollBottom - addHeight
         addCardOverflows = addCardNaturalY + addHeight > scrollBottom
         addCard.frame = CGRect(
@@ -675,12 +672,17 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         )
         if addCardOverflows {
             scrollView.contentSize = CGSize(width: panelWidth, height: cardsHeight)
-            scrollView.contentInset.bottom = addHeight + gap
+            scrollView.contentInset = UIEdgeInsets(top: topInset, left: 0, bottom: addHeight + gap, right: 0)
         } else {
             scrollView.contentSize = CGSize(width: panelWidth, height: addY + addHeight + 2)
-            scrollView.contentInset = .zero
+            scrollView.contentInset = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
         }
-        scrollView.verticalScrollIndicatorInsets.bottom = scrollView.contentInset.bottom
+        scrollView.verticalScrollIndicatorInsets = UIEdgeInsets(
+            top: topInset,
+            left: 0,
+            bottom: scrollView.contentInset.bottom,
+            right: 0
+        )
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
         layoutAddCard()
         layoutScrollFades()
@@ -701,6 +703,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         fadeContainer.isHidden = scrollView.bounds.height <= 0
         panel.bringSubviewToFront(fadeContainer)
         panel.bringSubviewToFront(addCard)
+        panel.bringSubviewToFront(refreshHeader)
         topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
@@ -739,6 +742,22 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         beginListRefresh()
     }
 
+    private func layoutRefreshHeader() {
+        refreshLabel.textAlignment = .center
+        refreshLabel.frame = CGRect(
+            x: 0,
+            y: isRefreshingList ? 22 : 12,
+            width: panelWidth,
+            height: 20
+        )
+        refreshSpinner.frame = CGRect(
+            x: panelWidth / 2 - 10,
+            y: 2,
+            width: 20,
+            height: 20
+        )
+    }
+
     private func updatePullRefresh() {
         let scrollTop = searchBox.frame.maxY + 10
         let baseY = scrollTop - 44
@@ -757,14 +776,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         refreshHeader.alpha = min(1, pull / 24)
         if pull >= refreshThreshold {
             refreshLabel.text = "松手刷新"
-            refreshIcon.transform = CGAffineTransform(rotationAngle: .pi)
             if !refreshArmed {
                 refreshArmed = true
                 MuseHaptic.medium()
             }
         } else {
             refreshLabel.text = "下拉刷新"
-            refreshIcon.transform = .identity
             if pull < refreshThreshold - 8 {
                 refreshArmed = false
             }
@@ -777,11 +794,13 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         listRefreshGeneration += 1
         let generation = listRefreshGeneration
         refreshLabel.text = "正在刷新…"
-        refreshIcon.isHidden = true
         refreshSpinner.startAnimating()
         let scrollTop = searchBox.frame.maxY + 10
         refreshHeader.frame.origin.y = scrollTop
         refreshHeader.alpha = 1
+        scrollView.contentInset.top = 44
+        layoutRefreshHeader()
+        setNeedsLayout()
         if let onRefreshAll {
             onRefreshAll { [weak self] in
                 guard let self, self.listRefreshGeneration == generation else { return }
@@ -805,12 +824,13 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         listRefreshGeneration += 1
         isRefreshingList = false
         refreshSpinner.stopAnimating()
-        refreshIcon.isHidden = false
         refreshLabel.text = "下拉刷新"
-        refreshIcon.transform = .identity
         refreshHeader.frame.origin.y = searchBox.frame.maxY + 10 - 44
         refreshHeader.alpha = 0
         refreshArmed = false
+        scrollView.contentInset.top = 0
+        layoutRefreshHeader()
+        setNeedsLayout()
     }
 
     private func updateAddCardPosition() {
@@ -1043,6 +1063,59 @@ extension MuseAccountStatus {
         case .loggedOut: return MuseTheme.dotOff
         case .expired: return MuseTheme.orange
         case .hibernated: return MuseTheme.purple
+        }
+    }
+}
+
+
+enum MusePressFeedback {
+    static func attach(to control: UIControl, scale: CGFloat = 0.97, shadow: Bool = true) {
+        var idleOpacity = control.layer.shadowOpacity
+        var idleRadius = control.layer.shadowRadius
+        if shadow {
+            control.layer.shadowColor = UIColor.black.cgColor
+            control.layer.shadowOffset = CGSize(width: 0, height: 2)
+            if idleOpacity == 0 { idleOpacity = 0.08 }
+            if idleRadius == 0 { idleRadius = 5 }
+            control.layer.shadowOpacity = idleOpacity
+            control.layer.shadowRadius = idleRadius
+        }
+        let baseTransform = control.transform
+
+        control.addAction(UIAction { [weak control] _ in
+            guard let control, control.isEnabled else { return }
+            MuseHaptic.light()
+            UIView.animate(
+                withDuration: 0.12,
+                delay: 0,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                control.transform = baseTransform.scaledBy(x: scale, y: scale)
+                if shadow {
+                    control.layer.shadowOpacity = idleOpacity * 0.25
+                    control.layer.shadowRadius = max(1, idleRadius * 0.35)
+                }
+            }
+        }, for: .touchDown)
+
+        let restore: (UIControl) -> Void = { control in
+            UIView.animate(
+                withDuration: 0.16,
+                delay: 0,
+                options: [.beginFromCurrentState, .allowUserInteraction]
+            ) {
+                control.transform = baseTransform
+                if shadow {
+                    control.layer.shadowOpacity = idleOpacity
+                    control.layer.shadowRadius = idleRadius
+                }
+            }
+        }
+        for event in [UIControl.Event.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit] {
+            control.addAction(UIAction { [weak control] _ in
+                guard let control else { return }
+                restore(control)
+            }, for: event)
         }
     }
 }
