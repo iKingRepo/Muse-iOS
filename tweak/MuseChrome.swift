@@ -326,7 +326,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let bottomFade = CAGradientLayer()
     private let emptyLabel = UILabel()
     private let addCard = UIControl()
-    private var addCardNaturalY: CGFloat = 0
     private let addCircle = UIView()
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
@@ -422,7 +421,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addCard.layer.shadowOffset = CGSize(width: 0, height: 3)
         addCard.clipsToBounds = false
         addCard.addTarget(self, action: #selector(addTapped), for: .touchUpInside)
-        scrollView.addSubview(addCard)
+        panel.addSubview(addCard)
 
         addCircle.backgroundColor = MuseTheme.blue.withAlphaComponent(0.14)
         addCircle.layer.cornerRadius = 20
@@ -606,10 +605,8 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let gap: CGFloat = 10
         let scrollTop = searchBox.frame.maxY + 10
         let scrollBottom = bounds.height - bottomSafe - 2
-        scrollView.frame = CGRect(
-            x: 0, y: scrollTop, width: panelWidth,
-            height: max(0, scrollBottom - scrollTop)
-        )
+        let scrollHeight = max(0, scrollBottom - scrollTop)
+        scrollView.frame = CGRect(x: 0, y: scrollTop, width: panelWidth, height: scrollHeight)
 
         for (index, card) in cards.enumerated() {
             card.frame = CGRect(
@@ -620,23 +617,24 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
             )
         }
         let cardsHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
-        let addY = cards.isEmpty ? 58 : cardsHeight + gap
-        addCardNaturalY = addY
+        let followHeight = cards.isEmpty ? 58 : cardsHeight
+        let naturalY = scrollTop + followHeight + gap
+        let pinnedY = scrollBottom - addHeight
+        let isPinned = naturalY > pinnedY
         addCard.frame = CGRect(
             x: 12,
-            y: addY,
+            y: min(naturalY, pinnedY),
             width: panelWidth - 24,
             height: addHeight
         )
-        let contentHeight = addY + addHeight + 2
-        scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
+        scrollView.contentSize = CGSize(width: panelWidth, height: cardsHeight)
+        scrollView.contentInset.bottom = isPinned ? addHeight + gap : 0
+        scrollView.verticalScrollIndicatorInsets.bottom = scrollView.contentInset.bottom
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
-        scrollView.contentInset = .zero
-        scrollView.verticalScrollIndicatorInsets = .zero
         layoutAddCard()
         layoutScrollFades()
         updateScrollFades()
-        updateAddCardSticky()
+        panel.bringSubviewToFront(addCard)
     }
 
     private func layoutScrollFades() {
@@ -650,6 +648,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         fadeContainer.frame = scrollView.frame
         fadeContainer.isHidden = scrollView.bounds.height <= 0
         panel.bringSubviewToFront(fadeContainer)
+        panel.bringSubviewToFront(addCard)
         topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
@@ -677,7 +676,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateScrollFades()
-        updateAddCardSticky()
     }
 
     private func updateAddSubtitle() {
@@ -724,19 +722,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
             let top = (height - blockHeight) / 2
             addTitle.frame = CGRect(x: textX, y: top, width: textWidth, height: 20)
             addSub.frame = CGRect(x: textX, y: top + 22, width: textWidth, height: 18)
-        }
-    }
-
-    private func updateAddCardSticky() {
-        let maxOffset = max(0, scrollView.contentSize.height - scrollView.bounds.height)
-        let overflows = scrollView.contentSize.height > scrollView.bounds.height + 2
-        if overflows && scrollView.contentOffset.y >= maxOffset - 1 {
-            let y = scrollView.contentOffset.y + scrollView.bounds.height - addCard.bounds.height
-            if abs(addCard.frame.minY - y) > 0.5 {
-                addCard.frame.origin.y = y
-            }
-        } else if abs(addCard.frame.minY - addCardNaturalY) > 0.5 {
-            addCard.frame.origin.y = addCardNaturalY
         }
     }
 
