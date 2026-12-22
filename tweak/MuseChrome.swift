@@ -329,6 +329,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private var addCardNaturalY: CGFloat = 0
     private var addCardPinnedY: CGFloat = 0
     private var addCardOverflows = false
+    private var addCardReachedBottom = false
     private let addCircle = UIView()
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
@@ -689,11 +690,26 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     private func updateAddCardPosition() {
+        let offset = scrollView.contentOffset.y
         if addCardOverflows {
-            addCard.frame.origin.y = addCardPinnedY
+            let maxOffset = max(0,
+                scrollView.contentSize.height
+                    + scrollView.contentInset.bottom
+                    - scrollView.bounds.height
+            )
+            if offset >= maxOffset - 1 {
+                addCardReachedBottom = true
+            }
+            let followingUp = addCardReachedBottom && offset < maxOffset - 1
+            let overscrolling = offset > maxOffset + 0.5
+            if followingUp || overscrolling {
+                addCard.frame.origin.y = addCardNaturalY - offset
+            } else {
+                addCard.frame.origin.y = addCardPinnedY
+            }
             return
         }
-        var y = addCardNaturalY - scrollView.contentOffset.y
+        var y = addCardNaturalY - offset
         if y + addCard.bounds.height > scrollView.frame.maxY {
             y = scrollView.frame.maxY - addCard.bounds.height
         }
