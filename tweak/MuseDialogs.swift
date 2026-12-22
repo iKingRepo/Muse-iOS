@@ -10,31 +10,45 @@ struct MuseSheetAction {
 
 final class MuseOverlay {
     static let shared = MuseOverlay()
-    private var window: UIWindow?
-    private var previousKeyWindow: UIWindow?
+    private weak var host: UIWindow?
+    private var cover: UIView?
+    private var controller: UIViewController?
 
-    func present(_ controller: UIViewController) {
-        guard window == nil else { return }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
-        previousKeyWindow = scene.windows.first(where: { $0.isKeyWindow })
-        let overlay = UIWindow(windowScene: scene)
-        overlay.frame = scene.coordinateSpace.bounds
-        overlay.windowLevel = .alert + 1
-        overlay.backgroundColor = .clear
-        overlay.rootViewController = controller
-        window = overlay
-        overlay.isHidden = false
-        overlay.makeKeyAndVisible()
-        museLog("overlay present")
+    func present(_ controller: UIViewController, in preferredWindow: UIWindow?) {
+        guard cover == nil else { return }
+        guard let win = preferredWindow
+            ?? UIApplication.shared.windows.first(where: { $0.isKeyWindow })
+            ?? UIApplication.shared.windows.first else {
+            museLog("overlay no window")
+            return
+        }
+
+        let cover = UIView(frame: win.bounds)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.backgroundColor = .clear
+        controller.view.frame = cover.bounds
+        controller.view.autoresizingMask = cover.autoresizingMask
+
+        win.addSubview(cover)
+        cover.addSubview(controller.view)
+        cover.layoutIfNeeded()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+
+        self.host = win
+        self.cover = cover
+        self.controller = controller
+        museLog("overlay present bounds=\(win.bounds)")
     }
 
     func dismiss() {
-        guard let window else { return }
-        window.isHidden = true
-        self.window = nil
-        previousKeyWindow?.makeKey()
-        previousKeyWindow = nil
+        guard let cover else { return }
+        controller?.beginAppearanceTransition(false, animated: false)
+        controller?.endAppearanceTransition()
+        cover.removeFromSuperview()
+        self.cover = nil
+        self.controller = nil
+        self.host = nil
         museLog("overlay dismiss")
     }
 }
@@ -58,7 +72,7 @@ private enum MuseDialog {
     }
 
     static func present(_ controller: UIViewController, from view: UIView, completion: (() -> Void)? = nil) {
-        MuseOverlay.shared.present(controller)
+        MuseOverlay.shared.present(controller, in: view.window)
         completion?()
     }
 }
