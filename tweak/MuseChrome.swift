@@ -315,7 +315,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let dim = UIControl()
     private let panel = UIView()
     private let titleLabel = UILabel()
-    private let subtitleLabel = UILabel()
     private let collapseButton = UIButton(type: .system)
     private let reloadButton = UIButton(type: .system)
     private let searchBox = UIView()
@@ -332,7 +331,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
     private let addSub = UILabel()
-    private let footerLabel = UILabel()
 
     private let cardHeight: CGFloat = 124
     private let cardGap: CGFloat = 8
@@ -362,10 +360,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         titleLabel.textColor = MuseTheme.textPrimary
         titleLabel.font = .systemFont(ofSize: 25, weight: .bold)
         panel.addSubview(titleLabel)
-
-        subtitleLabel.textColor = MuseTheme.textMuted
-        subtitleLabel.font = .systemFont(ofSize: 12)
-        panel.addSubview(subtitleLabel)
 
         configureHeaderButton(collapseButton, symbol: "chevron.left", pointSize: 15, action: #selector(closeTapped))
         panel.addSubview(collapseButton)
@@ -451,12 +445,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addSub.font = .systemFont(ofSize: 11)
         addCard.addSubview(addSub)
 
-        footerLabel.text = "Muse 多账号 · Cookie 与缓存相互隔离"
-        footerLabel.textColor = MuseTheme.textDim
-        footerLabel.font = .systemFont(ofSize: 10.5)
-        footerLabel.textAlignment = .center
-        panel.addSubview(footerLabel)
-
         isHidden = true
     }
 
@@ -488,7 +476,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         self.accounts = accounts
         self.currentId = currentId
         self.statuses = statuses
-        subtitleLabel.text = "\(accounts.count) 个账号 · 相互隔离"
+        updateAddTitle()
         rebuildCards()
         setNeedsLayout()
     }
@@ -496,7 +484,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private func refreshDynamicColors() {
         panel.backgroundColor = MuseTheme.sidebarBackground
         titleLabel.textColor = MuseTheme.textPrimary
-        subtitleLabel.textColor = MuseTheme.textMuted
         collapseButton.tintColor = MuseTheme.iconPrimary
         reloadButton.tintColor = MuseTheme.iconPrimary
         collapseButton.backgroundColor = MuseTheme.sidebarFill
@@ -512,9 +499,8 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addCard.backgroundColor = MuseTheme.cardBackground
         addDash.strokeColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
         addPlus.tintColor = MuseTheme.blue
-        addTitle.textColor = MuseTheme.textPrimary
+        updateAddTitle()
         addSub.textColor = MuseTheme.textMuted
-        footerLabel.textColor = MuseTheme.textDim
         setNeedsLayout()
     }
 
@@ -604,27 +590,19 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
 
         let top = safeAreaInsets.top + 8
         titleLabel.frame = CGRect(x: 18, y: top, width: panelWidth - 110, height: 30)
-        subtitleLabel.frame = CGRect(x: 18, y: top + 33, width: panelWidth - 110, height: 16)
         collapseButton.frame = CGRect(x: panelWidth - 44, y: top + 4, width: 34, height: 34)
         reloadButton.frame = CGRect(x: panelWidth - 84, y: top + 4, width: 34, height: 34)
 
-        searchBox.frame = CGRect(x: 14, y: top + 62, width: panelWidth - 28, height: 38)
+        searchBox.frame = CGRect(x: 14, y: top + 44, width: panelWidth - 28, height: 38)
         searchIcon.frame = CGRect(x: 12, y: 11, width: 16, height: 16)
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
         let bottomSafe = safeAreaInsets.bottom
-        let bottomShift: CGFloat = 10
-        footerLabel.frame = CGRect(
-            x: 12,
-            y: bounds.height - bottomSafe - 16 + bottomShift,
-            width: panelWidth - 24,
-            height: 16
-        )
-
         let addHeight: CGFloat = 68
+        let addBottom = bounds.height - bottomSafe - 2
         addCard.frame = CGRect(
             x: 14,
-            y: footerLabel.frame.minY - 6 - addHeight,
+            y: addBottom - addHeight,
             width: panelWidth - 28,
             height: addHeight
         )
@@ -687,6 +665,24 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateScrollFades()
+    }
+
+    private func updateAddTitle() {
+        let title = NSMutableAttributedString(
+            string: "添加 Muse 账号",
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+                .foregroundColor: MuseTheme.textPrimary,
+            ]
+        )
+        title.append(NSAttributedString(
+            string: " · 当前 \(accounts.count) 个",
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 11, weight: .regular),
+                .foregroundColor: MuseTheme.textMuted,
+            ]
+        ))
+        addTitle.attributedText = title
     }
 
     private func layoutAddCard() {
