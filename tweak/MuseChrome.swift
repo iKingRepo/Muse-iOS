@@ -655,15 +655,17 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         topFade.colors = colors.top
         bottomFade.colors = colors.bottom
         let height = min(fadeHeight, max(0, scrollView.bounds.height / 2))
+        let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+        let bottomHeight = maxY > 2 ? height : min(8, height)
         fadeContainer.frame = scrollView.frame
         fadeContainer.isHidden = scrollView.bounds.height <= 0
         panel.bringSubviewToFront(fadeContainer)
         topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
-            y: max(0, fadeContainer.bounds.height - height),
+            y: max(0, fadeContainer.bounds.height - bottomHeight),
             width: fadeContainer.bounds.width,
-            height: height
+            height: bottomHeight
         )
     }
 
@@ -680,7 +682,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let offset = scrollView.contentOffset.y
         let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         topFade.isHidden = offset <= 2
-        bottomFade.isHidden = maxY <= 2
+        bottomFade.isHidden = scrollView.contentSize.height <= 2
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
