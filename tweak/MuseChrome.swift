@@ -306,6 +306,7 @@ enum MuseAvatarCache {
 final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     var onClose: (() -> Void)?
     var onReload: (() -> Void)?
+    var onRefreshAll: ((@escaping () -> Void) -> Void)?
     var onSelectAccount: ((String) -> Void)?
     var onAdd: (() -> Void)?
     var onEdit: ((String) -> Void)?
@@ -409,7 +410,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
 
         refreshHeader.isUserInteractionEnabled = false
         refreshHeader.alpha = 0
-        scrollView.addSubview(refreshHeader)
+        panel.addSubview(refreshHeader)
         refreshIcon.image = UIImage(
             systemName: "arrow.down",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
@@ -433,6 +434,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
             fade.isHidden = true
             fadeContainer.layer.addSublayer(fade)
         }
+        panel.bringSubviewToFront(refreshHeader)
 
         emptyLabel.text = "没有匹配的账号"
         emptyLabel.textColor = MuseTheme.textDim
@@ -635,16 +637,19 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchIcon.frame = CGRect(x: 12, y: 11, width: 16, height: 16)
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
-        refreshHeader.frame = CGRect(x: 0, y: -44, width: panelWidth, height: 44)
-        let refreshCenterX = panelWidth / 2
-        refreshIcon.frame = CGRect(x: refreshCenterX - 35, y: 14, width: 16, height: 16)
-        refreshSpinner.frame = CGRect(x: refreshCenterX - 37, y: 12, width: 20, height: 20)
-        refreshLabel.frame = CGRect(x: refreshCenterX - 14, y: 12, width: 90, height: 20)
-
         let bottomSafe = safeAreaInsets.bottom
         let addHeight: CGFloat = 72
         let gap: CGFloat = 10
         let scrollTop = searchBox.frame.maxY + 10
+        refreshHeader.frame = CGRect(x: 0, y: scrollTop - 44, width: panelWidth, height: 44)
+        let refreshCenterX = panelWidth / 2
+        refreshIcon.frame = CGRect(x: refreshCenterX - 66, y: 14, width: 16, height: 16)
+        refreshSpinner.frame = CGRect(x: refreshCenterX - 68, y: 12, width: 20, height: 20)
+        refreshLabel.frame = CGRect(x: refreshCenterX - 42, y: 12, width: 140, height: 20)
+        if isRefreshingList {
+            refreshHeader.frame.origin.y = scrollTop
+            refreshHeader.alpha = 1
+        }
         let scrollBottom = bounds.height - bottomSafe - 2
         let scrollHeight = max(0, scrollBottom - scrollTop)
         scrollView.frame = CGRect(x: 0, y: scrollTop, width: panelWidth, height: scrollHeight)
@@ -735,12 +740,20 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     private func updatePullRefresh() {
+        let scrollTop = searchBox.frame.maxY + 10
+        let baseY = scrollTop - 44
+        if isRefreshingList {
+            refreshHeader.frame.origin.y = scrollTop
+            refreshHeader.alpha = 1
+            return
+        }
         let pull = max(0, -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
-        guard !isRefreshingList else { return }
         if pull <= 0.5 {
+            refreshHeader.frame.origin.y = baseY
             refreshHeader.alpha = 0
             return
         }
+        refreshHeader.frame.origin.y = baseY + min(pull, 44)
         refreshHeader.alpha = min(1, pull / 24)
         if pull >= refreshThreshold {
             refreshLabel.text = "松手刷新"
@@ -766,12 +779,26 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         refreshLabel.text = "正在刷新…"
         refreshIcon.isHidden = true
         refreshSpinner.startAnimating()
+        let scrollTop = searchBox.frame.maxY + 10
+        refreshHeader.frame.origin.y = scrollTop
         refreshHeader.alpha = 1
-        onReload?()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            guard let self, self.listRefreshGeneration == generation else { return }
-            self.endListRefresh()
+        if let onRefreshAll {
+            onRefreshAll { [weak self] in
+                guard let self, self.listRefreshGeneration == generation else { return }
+                self.endListRefresh()
+            }
+        } else {
+            onReload?()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, self.listRefreshGeneration == generation else { return }
+                self.endListRefresh()
+            }
         }
+    }
+
+    func setRefreshProgress(completed: Int, total: Int) {
+        guard isRefreshingList else { return }
+        refreshLabel.text = total > 0 ? "正在刷新 \(completed)/\(total)" : "正在刷新…"
     }
 
     private func endListRefresh() {
@@ -781,6 +808,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         refreshIcon.isHidden = false
         refreshLabel.text = "下拉刷新"
         refreshIcon.transform = .identity
+        refreshHeader.frame.origin.y = searchBox.frame.maxY + 10 - 44
         refreshHeader.alpha = 0
         refreshArmed = false
     }
@@ -876,7 +904,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     func show(animated: Bool) {
-        endListRefresh()
         animationGeneration += 1
         isHidden = false
         isUserInteractionEnabled = true
