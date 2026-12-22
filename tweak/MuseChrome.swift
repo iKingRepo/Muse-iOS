@@ -92,7 +92,7 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
             label.lineBreakMode = .byTruncatingTail
         }
         for label in [freeValue, extraValue] {
-            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            label.font = .monospacedDigitSystemFont(ofSize: 14, weight: .bold)
             label.lineBreakMode = .byTruncatingTail
         }
         for bar in [freeTrack, freeFill, extraTrack, extraFill] {
@@ -161,13 +161,15 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
 
         if let pct = account.quotaFreePercent {
             let color = quotaColor(pct)
-            freeValue.attributedText = quotaText(prefix: "已使用 ", value: "\(pct)%", color: color)
+            freeValue.text = "已使用 \(pct)%"
+            freeValue.textColor = color
             freeFill.backgroundColor = color
             freeSub.text = account.quotaResetText ?? "—"
             freeSub.textColor = MuseTheme.textDim
             freePercent = max(0, min(100, pct))
         } else {
-            freeValue.attributedText = quotaText(prefix: "", value: "—", color: MuseTheme.textDim)
+            freeValue.text = "—"
+            freeValue.textColor = MuseTheme.textDim
             freeFill.backgroundColor = MuseTheme.textDim
             freeSub.text = "未同步"
             freeSub.textColor = MuseTheme.textDim
@@ -175,11 +177,13 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         }
 
         if let extra = account.quotaExtraText, !extra.isEmpty {
-            extraValue.attributedText = quotaText(prefix: "剩余 ", value: extra, color: MuseTheme.textPrimary)
+            extraValue.text = "剩余 \(extra)"
+            extraValue.textColor = MuseTheme.textPrimary
             extraSub.text = "从不过期"
             extraSub.textColor = MuseTheme.textDim
         } else {
-            extraValue.attributedText = quotaText(prefix: "", value: "—", color: MuseTheme.textDim)
+            extraValue.text = "—"
+            extraValue.textColor = MuseTheme.textDim
             extraSub.text = "未同步"
             extraSub.textColor = MuseTheme.textDim
         }
@@ -204,24 +208,6 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         } else {
             pillSpinner.stopAnimating()
         }
-    }
-
-    private func quotaText(prefix: String, value: String, color: UIColor) -> NSAttributedString {
-        let text = NSMutableAttributedString(
-            string: prefix,
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 10.5, weight: .regular),
-                .foregroundColor: MuseTheme.textMuted,
-            ]
-        )
-        text.append(NSAttributedString(
-            string: value,
-            attributes: [
-                .font: UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
-                .foregroundColor: color,
-            ]
-        ))
-        return text
     }
 
     private func quotaColor(_ value: Int) -> UIColor {
@@ -336,6 +322,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let searchIcon = UIImageView()
     private let searchField = UITextField()
     private let scrollView = UIScrollView()
+    private let fadeContainer = UIView()
     private let topFade = CAGradientLayer()
     private let bottomFade = CAGradientLayer()
     private let emptyLabel = UILabel()
@@ -415,11 +402,14 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         scrollView.alwaysBounceVertical = true
         scrollView.clipsToBounds = true
         panel.addSubview(scrollView)
+        fadeContainer.backgroundColor = .clear
+        fadeContainer.isUserInteractionEnabled = false
+        panel.addSubview(fadeContainer)
         for fade in [topFade, bottomFade] {
             fade.startPoint = CGPoint(x: 0.5, y: 0)
             fade.endPoint = CGPoint(x: 0.5, y: 1)
             fade.isHidden = true
-            panel.layer.addSublayer(fade)
+            fadeContainer.layer.addSublayer(fade)
         }
 
         emptyLabel.text = "没有匹配的账号"
@@ -664,13 +654,15 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let colors = fadeColors()
         topFade.colors = colors.top
         bottomFade.colors = colors.bottom
-        let top = scrollView.frame.minY
-        let height = min(fadeHeight, max(0, scrollView.frame.height / 2))
-        topFade.frame = CGRect(x: 0, y: top, width: panelWidth, height: height)
+        let height = min(fadeHeight, max(0, scrollView.bounds.height / 2))
+        fadeContainer.frame = scrollView.frame
+        fadeContainer.isHidden = scrollView.bounds.height <= 0
+        panel.bringSubviewToFront(fadeContainer)
+        topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
-            y: scrollView.frame.maxY - height,
-            width: panelWidth,
+            y: max(0, fadeContainer.bounds.height - height),
+            width: fadeContainer.bounds.width,
             height: height
         )
     }
