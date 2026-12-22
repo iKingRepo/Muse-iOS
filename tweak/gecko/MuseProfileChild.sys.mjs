@@ -1,0 +1,479 @@
+import { GeckoViewActorChild } from "resource://gre/modules/GeckoViewActorChild.sys.mjs";
+
+const BAD_NAME_RE = /^(muse|meta|meta\s*ai|meta\s*账户|meta\s*account|通用|设置|settings|general|chat|聊天|免费版|free|pro|plus|upgrade|升级|登录|sign\s*in|log\s*in|you|你)$/i;
+const STATUS_RE = /(?:空闲中?|正在预热|预热中|思考中|努力工作中|工作中|生成中|连接中|已连接|在线|离线|\bidle\b|warming\s*up|\bthinking\b|\bworking\b|\bgenerating\b|\bconnecting\b|\bonline\b|\boffline\b)/gi;
+
+function cleanName(raw) {
+  if (!raw) {
+    return "";
+  }
+  return String(raw)
+    .replace(STATUS_RE, " ")
+    .replace(/[\u2600-\u27BF\u2B00-\u2BFF\uFE0F•●·⚡☀]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isBadName(name) {
+  const s = cleanName(name);
+  if (s.length < 1 || s.length > 24) {
+    return true;
+  }
+  if (/^\d+[:：]\d+$/.test(s)) {
+    return true;
+  }
+  return BAD_NAME_RE.test(s);
+}
+
+function isBadImg(url) {
+  if (!url) {
+    return true;
+  }
+  const s = String(url);
+  return s.indexOf("data:image/svg") === 0 || s.indexOf("favicon") !== -1;
+}
+
+function isSquareLike(w, h) {
+  if (!w || !h) {
+    return false;
+  }
+  const r = Math.max(w / h, h / w);
+  return r <= 1.5;
+}
+
+function findAvatar(win) {
+  const doc = win.document;
+  const vw = win.innerWidth || 390;
+  const els = doc.querySelectorAll("img,video,canvas");
+  let best = null;
+  let bestScore = -1;
+  let hiddenBlob = null;
+  for (const el of els) {
+    const tag = el.tagName;
+    const src = tag === "IMG" ? el.currentSrc || el.src || "" : "";
+    if (tag === "IMG" && (!src || isBadImg(src))) {
+      continue;
+    }
+    if (tag === "VIDEO" && (el.readyState < 2 || el.videoWidth < 24 || el.videoHeight < 24)) {
+      continue;
+    }
+    if (tag === "CANVAS" && (el.width < 24 || el.height < 24)) {
+      continue;
+    }
+    const rect = el.getBoundingClientRect();
+    if (tag === "IMG" && src.indexOf("blob:") === 0 && el.naturalWidth >= 24 &&
+        el.naturalHeight >= 24 && isSquareLike(el.naturalWidth, el.naturalHeight) && !hiddenBlob) {
+      hiddenBlob = el;
+    }
+    if (!rect || rect.width < 24 || rect.height < 24 || rect.width > 200 || rect.height > 200) {
+      continue;
+    }
+    if (!isSquareLike(rect.width, rect.height)) {
+      continue;
+    }
+    if (el.closest && el.closest('[data-message-item="true"]')) {
+      continue;
+    }
+    const cx = rect.left + rect.width / 2;
+    const nearTop = rect.top >= -10 && rect.top < 260;
+    const nearCenter = Math.abs(cx - vw / 2) < vw * 0.32;
+    const isBlob = tag === "IMG" && src.indexOf("blob:") === 0;
+    let score = (nearTop ? 40 : 0) + (nearCenter ? 40 : 0) + (isBlob ? 25 : tag === "IMG" ? 10 : 5);
+    if (rect.width >= 36 && rect.width <= 130) {
+      score += 15;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return bestScore >= 55 ? best : hiddenBlob;
+}
+
+function findNameNear(win, el) {
+  if (!el) {
+    return "";
+  }
+  const doc = win.document;
+  const alt = cleanName(el.getAttribute && el.getAttribute("alt"));
+  if (alt && !isBadName(alt) && !/avatar|profile|头像/i.test(alt)) {
+    return alt;
+  }
+  const ar = el.getBoundingClientRect();
+  let cur = el.parentElement;
+  for (let depth = 0; depth < 5 && cur && cur !== doc.body; depth++) {
+    const cr = cur.getBoundingClientRect();
+    if (cr && cr.width > 0 && cr.width <= 280 && cr.height <= 240) {
+      const leaves = cur.querySelectorAll("span,div,p,strong,b,h1,h2,h3");
+      for (const leaf of leaves) {
+        if (leaf.children && leaf.children.length > 0) {
+          continue;
+        }
+        const candidate = cleanName(leaf.textContent || "");
+        if (candidate && !isBadName(candidate)) {
+          return candidate;
+        }
+      }
+      const lines = String(cur.innerText || "").split(/\r?\n+/);
+      for (const line of lines) {
+        const candidate = cleanName(line);
+        if (candidate && !isBadName(candidate)) {
+          return candidate;
+        }
+      }
+    }
+    cur = cur.parentElement;
+  }
+  if (ar && ar.width > 0) {
+    const acx = ar.left + ar.width / 2;
+    const nodes = doc.querySelectorAll("span,div,p,button,h1,h2,h3");
+    for (const node of nodes) {
+      if (node.children && node.children.length > 2) {
+        continue;
+      }
+      if (node.closest && node.closest('[data-message-item="true"]')) {
+        continue;
+      }
+      const nr = node.getBoundingClientRect();
+      if (!nr || nr.width < 8 || nr.height < 8 || nr.height > 44 || nr.width > 220) {
+        continue;
+      }
+      if (Math.abs(nr.left + nr.width / 2 - acx) > 90) {
+        continue;
+      }
+      if (nr.top < ar.top || nr.top > ar.bottom + 54) {
+        continue;
+      }
+      const lines = String(node.innerText || "").split(/\r?\n+/);
+      for (const line of lines) {
+        const candidate = cleanName(line);
+        if (candidate && !isBadName(candidate)) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return "";
+}
+
+function avatarDataUrl(win, el) {
+  try {
+    const doc = win.document;
+    const tag = el.tagName;
+    const w = tag === "IMG" ? el.naturalWidth || el.width || 0 :
+      tag === "VIDEO" ? el.videoWidth : el.width;
+    const h = tag === "IMG" ? el.naturalHeight || el.height || 0 :
+      tag === "VIDEO" ? el.videoHeight : el.height;
+    if (w < 16 || h < 16) {
+      return "";
+    }
+    const side = Math.min(w, h);
+    const size = Math.min(64, side);
+    const canvas = doc.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return "";
+    }
+    ctx.drawImage(el, Math.floor((w - side) / 2), Math.floor((h - side) / 4), side, side, 0, 0, size, size);
+    return canvas.toDataURL("image/jpeg", 0.66);
+  } catch (e) {
+    return "";
+  }
+}
+
+function findSubscription(obj, depth) {
+  if (!obj || typeof obj !== "object" || depth > 6) {
+    return null;
+  }
+  if (obj.subscription && typeof obj.subscription === "object") {
+    return obj.subscription;
+  }
+  if ("usageRowValueLabel" in obj || "topupRowValueLabel" in obj || "topupBalance" in obj) {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const found = findSubscription(item, depth + 1);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  for (const key of Object.keys(obj)) {
+    const found = findSubscription(obj[key], depth + 1);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function parsePct(raw, label) {
+  const lm = String(label || "").match(/(\d+(?:\.\d+)?)\s*%/);
+  const labelPct = lm ? Math.max(0, Math.min(100, Math.round(parseFloat(lm[1])))) : -1;
+  let rawPct = -1;
+  if (typeof raw === "number" && isFinite(raw) && raw >= 0) {
+    rawPct = raw > 0 && raw < 1 ? Math.round(raw * 100) : Math.round(raw);
+    rawPct = Math.max(0, Math.min(100, rawPct));
+  }
+  return labelPct >= 0 ? labelPct : rawPct;
+}
+
+function formatResetText(text) {
+  const s = String(text || "").trim();
+  if (!s) {
+    return "";
+  }
+  if (/重置/.test(s)) {
+    return s;
+  }
+  return s + "重置";
+}
+
+function resetTextFromValue(value) {
+  if (typeof value === "number" && isFinite(value) && value > 0) {
+    const ms = value < 100000000000 ? value * 1000 : value;
+    const date = new Date(ms);
+    if (!isNaN(date.getTime())) {
+      return `${date.getMonth() + 1}月${date.getDate()}日重置`;
+    }
+  }
+  if (typeof value === "string" && value.trim()) {
+    const s = value.trim();
+    if (/^\d{10,13}$/.test(s)) {
+      return resetTextFromValue(parseInt(s, 10));
+    }
+    if (/\d{1,2}\s*月\s*\d{1,2}\s*日/.test(s)) {
+      return formatResetText(s);
+    }
+  }
+  return "";
+}
+
+function resetFromSubscription(sub, usage) {
+  const candidates = [
+    usage.resetsAt, usage.resetAt, usage.nextResetAt, usage.periodEnd, usage.windowEndsAt,
+    usage.resetTime, sub.resetsAt, sub.resetAt, sub.usageResetAt, sub.weeklyResetAt,
+    sub.usageRowSubtitle, sub.usageRowSubLabel,
+  ];
+  for (const candidate of candidates) {
+    const text = resetTextFromValue(candidate);
+    if (text) {
+      return text;
+    }
+  }
+  return "";
+}
+
+function normalizeExtra(text) {
+  const match = String(text || "").match(/剩余\s*([\d.,]+\s*(?:亿|万|B|M))/i);
+  if (match) {
+    return match[1].replace(/\s+/g, " ").trim();
+  }
+  const tokenMatch = String(text || "").match(/([\d.,]+\s*(?:B|M))\s*tokens?/i);
+  return tokenMatch ? tokenMatch[1].replace(/\s+/g, " ").trim() : "";
+}
+
+function quotaFromSubscription(sub) {
+  if (!sub || typeof sub !== "object") {
+    return null;
+  }
+  const usage = sub.usage || sub.weeklyUsage || sub.weekly || {};
+  const state = String(usage.state || sub.state || "");
+  const usageLabel = String(sub.usageRowValueLabel || usage.rowValueLabel || usage.label || "");
+  const topupLabel = String(sub.topupRowValueLabel || sub.extraUsageRowValueLabel || "");
+  const raw = usage.percentUsed ?? usage.usedPercent ?? usage.percentage ?? usage.percent ??
+    sub.percentUsed ?? sub.weeklyPercentUsed;
+  let pct = state === "UNLIMITED" ? 0 : parsePct(raw, usageLabel);
+  const extra = normalizeExtra(topupLabel);
+  const extraPctMatch = topupLabel.match(/已使用\s*(\d+(?:\.\d+)?)\s*%/);
+  const topupBalance = typeof sub.topupBalance === "number" ? sub.topupBalance : -1;
+  let extraB = extra;
+  if (!extraB && topupBalance > 0) {
+    extraB = `${Math.round(topupBalance / 1000000000)}B`;
+  }
+  if (pct < 0 && !extraB) {
+    return null;
+  }
+  return {
+    pct,
+    reset: resetFromSubscription(sub, usage),
+    extra: extraB,
+    extraPct: extraPctMatch ? parseInt(extraPctMatch[1], 10) : 0,
+  };
+}
+
+function scanNextData(win) {
+  try {
+    const raw = (win.wrappedJSObject && win.wrappedJSObject.__next_f) || win.__next_f;
+    if (!Array.isArray(raw)) {
+      return null;
+    }
+    for (const item of raw) {
+      const text = Array.isArray(item) && typeof item[1] === "string" ? item[1] :
+        typeof item === "string" ? item : "";
+      if (!text || (text.indexOf("subscription") === -1 && text.indexOf("usageRowValueLabel") === -1 &&
+          text.indexOf("topupBalance") === -1)) {
+        continue;
+      }
+      for (const line of text.split("\n")) {
+        const idx = line.indexOf("{");
+        if (idx < 0) {
+          continue;
+        }
+        try {
+          const sub = findSubscription(JSON.parse(line.slice(idx)), 0);
+          const quota = quotaFromSubscription(sub);
+          if (quota) {
+            return quota;
+          }
+        } catch (e) {
+        }
+      }
+    }
+  } catch (e) {
+  }
+  return null;
+}
+
+function scanDom(win) {
+  try {
+    const doc = win.document;
+    if (!doc || !doc.body || doc.hidden) {
+      return null;
+    }
+    const text = doc.body.innerText || "";
+    if (!/(使用情况|周限额|额外的使用额度|Extra\s+usage|Weekly\s+limit)/i.test(text)) {
+      return null;
+    }
+    const pctMatch = text.match(/(?:免费版|Pro|Plus|周限额|Weekly\s+limit)[\s\S]{0,120}?(已使用\s*\d+(?:\.\d+)?%|\d+(?:\.\d+)?%\s*used)/i) ||
+      text.match(/(已使用\s*\d+(?:\.\d+)?%|\d+(?:\.\d+)?%\s*used)/i);
+    const pctNumber = pctMatch ? (pctMatch[1].match(/(\d+(?:\.\d+)?)/) || [])[1] : null;
+    const resetMatch = text.match(/(?:周限额重置时间|重置时间|Resets?|Refreshes?)[：:\s]{0,8}([^\n]{2,24})/i);
+    const extraMatch = text.match(/(?:额外的使用额度|Extra\s+usage)[\s\S]{0,160}?(剩余\s*[\d.,]+\s*(?:亿|万|B|M)[^\n]{0,12})/i);
+    const extraPctMatch = text.match(/(?:额外的使用额度|Extra\s+usage)[\s\S]{0,120}?已使用\s*(\d+(?:\.\d+)?)\s*%/i);
+    const pct = pctNumber ? parseInt(pctNumber, 10) : -1;
+    const extra = extraMatch ? normalizeExtra(extraMatch[1]) : "";
+    if (pct < 0 && !extra) {
+      return null;
+    }
+    return {
+      pct,
+      reset: resetMatch ? formatResetText(resetMatch[1]) : "",
+      extra,
+      extraPct: extraPctMatch ? parseInt(extraPctMatch[1], 10) : 0,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+export class MuseProfileChild extends GeckoViewActorChild {
+  handleEvent(event) {
+    if (event.type === "pageshow" || event.type === "DOMContentLoaded") {
+      this.scheduleScan(800);
+    }
+  }
+
+  didDestroy() {
+    if (this._timer) {
+      try {
+        this.contentWindow.clearTimeout(this._timer);
+      } catch (e) {
+      }
+      this._timer = null;
+    }
+  }
+
+  scheduleScan(delay) {
+    if (this._timer) {
+      try {
+        this.contentWindow.clearTimeout(this._timer);
+      } catch (e) {
+      }
+    }
+    try {
+      this._timer = this.contentWindow.setTimeout(() => this.scan(), delay || 800);
+    } catch (e) {
+    }
+  }
+
+  scan() {
+    this._timer = null;
+    let win;
+    try {
+      win = this.contentWindow;
+    } catch (e) {
+      return;
+    }
+    if (!win || !win.document) {
+      return;
+    }
+    const host = (win.location && win.location.hostname) || "";
+    if (!/(^|\.)muse\.ai$/i.test(host)) {
+      return;
+    }
+    const doc = win.document;
+    if (!doc.body) {
+      this.scheduleScan(700);
+      return;
+    }
+
+    let name = "";
+    let avatar = "";
+    try {
+      const el = findAvatar(win);
+      if (el) {
+        name = findNameNear(win, el);
+        avatar = avatarDataUrl(win, el);
+      }
+    } catch (e) {
+    }
+
+    let quota = null;
+    try {
+      quota = scanNextData(win);
+    } catch (e) {
+    }
+    if (!quota) {
+      try {
+        quota = scanDom(win);
+      } catch (e) {
+      }
+    }
+    if (!quota && this._lastQuota) {
+      quota = this._lastQuota;
+    }
+    if (quota) {
+      this._lastQuota = quota;
+    }
+
+    const payload = {
+      v: 1,
+      name: name || "",
+      avatar: avatar || "",
+      pct: quota && quota.pct >= 0 ? quota.pct : null,
+      reset: quota ? quota.reset : "",
+      extra: quota ? quota.extra : "",
+      extraPct: quota && quota.extraPct >= 0 ? quota.extraPct : 0,
+    };
+    if (!payload.name && !payload.avatar && payload.pct === null && !payload.extra) {
+      this.scheduleScan(4000);
+      return;
+    }
+
+    const json = JSON.stringify(payload);
+    if (json !== this._lastJson) {
+      this._lastJson = json;
+      try {
+        const encoded = win.btoa(unescape(encodeURIComponent(json)));
+        doc.title = "MUSESYNC:" + encoded;
+      } catch (e) {
+      }
+    }
+    this.scheduleScan(8000);
+  }
+}

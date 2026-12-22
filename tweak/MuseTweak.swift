@@ -126,6 +126,10 @@ final class MuseContentDelegate: NSObject, ContentDelegate {
         MuseWeb.shared.pageLoadingChanged(false, session: session)
     }
 
+    func onTitleChange(session: GeckoSession, title: String) {
+        MuseWeb.shared.handleProfileTitle(session: session, title: title)
+    }
+
     func onExternalResponse(session: GeckoSession, response: WebResponse) {
         MuseSaver.shared.handleExternalResponse(session: session, response: response)
     }
@@ -284,6 +288,47 @@ final class MuseWeb {
         case .loggedOut: return .loggedOut
         case .unknown: return account.lastURL != nil ? .loggedOut : .notOpened
         }
+    }
+
+    func handleProfileTitle(session: GeckoSession, title: String) {
+        let prefix = "MUSESYNC:"
+        guard title.hasPrefix(prefix) else { return }
+        let encoded = String(title.dropFirst(prefix.count))
+        guard let data = Data(base64Encoded: encoded, options: [.ignoreUnknownCharacters]),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let bundle = bundles.values.first(where: { $0.session === session }) else {
+            return
+        }
+        let accountId = bundle.accountId
+        let store = MuseAccountStore.shared
+        guard let account = store.account(id: accountId) else { return }
+
+        let name = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let avatar = object["avatar"] as? String ?? ""
+        let pct = object["pct"] as? Int
+        let reset = (object["reset"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let extra = (object["extra"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let extraPct = object["extraPct"] as? Int
+
+        var changed = false
+        if !name.isEmpty, account.onlineName != name { changed = true }
+        if avatar.hasPrefix("data:image/"), account.avatarDataURL != avatar { changed = true }
+        if let pct, account.quotaFreePercent != pct { changed = true }
+        if !reset.isEmpty, account.quotaResetText != reset { changed = true }
+        if !extra.isEmpty, account.quotaExtraText != extra { changed = true }
+        if let extraPct, pct != nil, account.quotaExtraPercent != extraPct { changed = true }
+        guard changed else { return }
+
+        store.update(accountId) { target in
+            if !name.isEmpty { target.onlineName = name }
+            if avatar.hasPrefix("data:image/") { target.avatarDataURL = avatar }
+            if let pct { target.quotaFreePercent = pct }
+            if !reset.isEmpty { target.quotaResetText = reset }
+            if !extra.isEmpty { target.quotaExtraText = extra }
+            if let extraPct, pct != nil { target.quotaExtraPercent = extraPct }
+        }
+        museLog("profile sync id=\(accountId.prefix(8)) name=\(name) pct=\(pct ?? -1) extra=\(extra)")
+        onAccountChanged?()
     }
 
     func refreshLoginStates() {

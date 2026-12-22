@@ -122,6 +122,13 @@ jobs:
           cp "$GECKO_JS" "$RUNNER_TEMP/tweak-out/geckoview.js"
           shasum -a 256 "$RUNNER_TEMP/tweak-out/MuseFloating.dylib" "$RUNNER_TEMP/tweak-out/geckoview.js"
 
+      - name: Stage Muse profile actors
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tweak-out/actors"
+          cp tweak/gecko/MuseProfileParent.sys.mjs "$RUNNER_TEMP/tweak-out/actors/"
+          cp tweak/gecko/MuseProfileChild.sys.mjs "$RUNNER_TEMP/tweak-out/actors/"
+
       - name: Upload tweak artifact
         uses: actions/upload-artifact@v4
         with:
@@ -130,6 +137,7 @@ jobs:
             ${{ runner.temp }}/tweak-out/MuseFloating.dylib
             ${{ runner.temp }}/tweak-out/MuseFloating.plist
             ${{ runner.temp }}/tweak-out/geckoview.js
+            ${{ runner.temp }}/tweak-out/actors/*.sys.mjs
           if-no-files-found: error
           retention-days: 7
           overwrite: true

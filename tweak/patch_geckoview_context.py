@@ -28,6 +28,37 @@ INIT_BLOCK = '''    let museSettings = this.settings;
 '''
 
 
+ACTOR_ANCHOR = """    },
+  ]);
+
+  // Allows actors to access ModuleManager."""
+
+ACTOR_BLOCK = """    },
+    {
+      name: "MuseProfile",
+      onInit: {
+        actors: {
+          MuseProfile: {
+            parent: { esModuleURI: "resource:///actors/MuseProfileParent.sys.mjs" },
+            child: {
+              esModuleURI: "resource:///actors/MuseProfileChild.sys.mjs",
+              events: {
+                DOMContentLoaded: {},
+                pageshow: { mozSystemGroup: true },
+              },
+            },
+            allFrames: false,
+            messageManagerGroups: ["browsers"],
+            safeForUntrustedWebProcess: true,
+          },
+        },
+      },
+    },
+  ]);
+
+  // Allows actors to access ModuleManager."""
+
+
 def patch(path: pathlib.Path) -> None:
     text = path.read_text(encoding="utf-8")
 
@@ -84,6 +115,14 @@ def patch(path: pathlib.Path) -> None:
         raise SystemExit("session context attribute is not immediately before createBrowser remote mode")
     if text.count("const browser = createBrowser(museSettings);") != 1:
         raise SystemExit("createBrowser is not using the account settings override")
+
+    # 3) Register the Muse profile/quota actor alongside the built-in actors.
+    if 'name: "MuseProfile"' not in text:
+        if text.count(ACTOR_ANCHOR) != 1:
+            raise SystemExit(f"expected one ModuleManager actor anchor, found {text.count(ACTOR_ANCHOR)}: {path}")
+        text = text.replace(ACTOR_ANCHOR, ACTOR_BLOCK, 1)
+    if text.count('name: "MuseProfile"') != 1:
+        raise SystemExit(f"MuseProfile actor registration missing: {path}")
 
     path.write_text(text, encoding="utf-8")
     print(f"patched account handoff and context attribute: {path}")
