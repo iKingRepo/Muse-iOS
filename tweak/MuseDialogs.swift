@@ -140,10 +140,12 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
 
         dim.backgroundColor = UIColor.black.withAlphaComponent(0.35)
         dim.alpha = 0
+        dim.translatesAutoresizingMaskIntoConstraints = false
         dim.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         view.addSubview(dim)
 
         panel.backgroundColor = MuseTheme.cardBackground
+        panel.translatesAutoresizingMaskIntoConstraints = false
         panel.layer.cornerRadius = 24
         panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         panel.clipsToBounds = true
