@@ -8,6 +8,37 @@ struct MuseSheetAction {
     let handler: () -> Void
 }
 
+final class MuseOverlay {
+    static let shared = MuseOverlay()
+    private var window: UIWindow?
+    private var previousKeyWindow: UIWindow?
+
+    func present(_ controller: UIViewController) {
+        guard window == nil else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
+        previousKeyWindow = scene.windows.first(where: { $0.isKeyWindow })
+        let overlay = UIWindow(windowScene: scene)
+        overlay.frame = scene.coordinateSpace.bounds
+        overlay.windowLevel = .alert + 1
+        overlay.backgroundColor = .clear
+        overlay.rootViewController = controller
+        window = overlay
+        overlay.isHidden = false
+        overlay.makeKeyAndVisible()
+        museLog("overlay present")
+    }
+
+    func dismiss() {
+        guard let window else { return }
+        window.isHidden = true
+        self.window = nil
+        previousKeyWindow?.makeKey()
+        previousKeyWindow = nil
+        museLog("overlay dismiss")
+    }
+}
+
 private enum MuseDialog {
     static func host(from view: UIView) -> UIViewController? {
         var responder: UIResponder? = view
@@ -27,10 +58,8 @@ private enum MuseDialog {
     }
 
     static func present(_ controller: UIViewController, from view: UIView, completion: (() -> Void)? = nil) {
-        guard let host = host(from: view) else { return }
-        controller.modalPresentationStyle = .overFullScreen
-        controller.modalTransitionStyle = .crossDissolve
-        host.present(controller, animated: false, completion: completion)
+        MuseOverlay.shared.present(controller)
+        completion?()
     }
 }
 
@@ -221,9 +250,8 @@ final class MuseSheetViewController: UIViewController {
             self.panel.transform = CGAffineTransform(translationX: 0, y: 420)
             self.dim.alpha = 0
         }) { _ in
-            self.dismiss(animated: false) {
-                action.handler()
-            }
+            MuseOverlay.shared.dismiss()
+            action.handler()
         }
     }
 
@@ -232,7 +260,7 @@ final class MuseSheetViewController: UIViewController {
             self.panel.transform = CGAffineTransform(translationX: 0, y: 420)
             self.dim.alpha = 0
         }) { _ in
-            self.dismiss(animated: false)
+            MuseOverlay.shared.dismiss()
         }
     }
 }
@@ -381,11 +409,12 @@ final class MuseConfirmViewController: UIViewController {
     }
 
     @objc private func confirmTapped() {
-        dismiss(animated: false) { self.onConfirm?() }
+        MuseOverlay.shared.dismiss()
+        onConfirm?()
     }
 
     @objc private func cancelTapped() {
-        dismiss(animated: false)
+        MuseOverlay.shared.dismiss()
     }
 }
 
@@ -542,11 +571,12 @@ final class MuseFormViewController: UIViewController {
 
     @objc private func saveTapped() {
         let values = textFields.map { $0.text ?? "" }
-        dismiss(animated: false) { self.onSave(values) }
+        MuseOverlay.shared.dismiss()
+        onSave(values)
     }
 
     @objc private func cancelTapped() {
-        dismiss(animated: false)
+        MuseOverlay.shared.dismiss()
     }
 }
 
