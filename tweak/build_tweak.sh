@@ -49,6 +49,7 @@ xcrun --sdk iphoneos swiftc \
   "$ROOT/tweak/MuseLoginProbe.swift" \
   "$ROOT/tweak/MuseAccounts.swift" \
   "$ROOT/tweak/MuseChrome.swift" \
+  "$ROOT/tweak/MuseDialogs.swift" \
   "$ROOT/tweak/MuseIconData.swift" \
   "$ROOT/tweak/MuseLoadingData.swift" \
   "$ROOT/tweak/MuseSave.swift" \
