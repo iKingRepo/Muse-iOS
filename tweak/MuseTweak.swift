@@ -789,25 +789,15 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
 
     private func editAccount(_ id: String) {
         guard let account = MuseAccountStore.shared.account(id: id) else { return }
-        let alert = UIAlertController(title: "账号设置", message: nil, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.text = account.name
-            field.placeholder = "名称"
-        }
-        alert.addTextField { field in
-            field.text = account.avatar
-            field.placeholder = "头像（1-2 字符或 emoji）"
-        }
-        alert.addTextField { field in
-            field.text = account.tags.joined(separator: ", ")
-            field.placeholder = "标签（用逗号分隔）"
-        }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "保存", style: .default) { [weak self, weak alert] _ in
-            let fields = alert?.textFields ?? []
-            let name = (fields.count > 0 ? fields[0].text ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let avatar = (fields.count > 1 ? fields[1].text ?? "" : "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let tagText = fields.count > 2 ? fields[2].text ?? "" : ""
+        let fields: [(String, String)] = [
+            ("账号名称", account.name),
+            ("头像（1-2 字符或 emoji）", account.avatar),
+            ("标签（逗号分隔）", account.tags.joined(separator: ", ")),
+        ]
+        MuseFormViewController.present(title: "账号设置", fields: fields, from: view) { [weak self] values in
+            let name = (values.count > 0 ? values[0] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let avatar = (values.count > 1 ? values[1] : "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let tagText = values.count > 2 ? values[2] : ""
             let tags = tagText
                 .components(separatedBy: CharacterSet(charactersIn: ",，、"))
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -818,8 +808,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
                 target.tags = tags
             }
             self?.refreshChrome()
-        })
-        present(alert, animated: true)
+        }
     }
 
     private func deleteAccount(_ id: String) {
@@ -829,13 +818,13 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
             return
         }
         guard let account = store.account(id: id) else { return }
-        let alert = UIAlertController(
+        MuseConfirmViewController.present(
             title: "删除账号？",
-            message: "将删除“\(account.name)”及其全部隔离数据（Cookie、缓存、登录状态）。",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
+            message: "将删除“\(account.displayName)”及其全部隔离数据（Cookie、缓存、登录状态）。",
+            confirmTitle: "删除",
+            destructive: true,
+            from: view
+        ) { [weak self] in
             guard let self else { return }
             let wasCurrent = store.currentId == id
             MuseWeb.shared.destroyAccount(account)
@@ -847,8 +836,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
                 _ = MuseWeb.shared.showAccount(next, in: self.geckoView)
                 museLog("account switch after delete id=\(next.id)")
             }
-        })
-        present(alert, animated: true)
+        }
     }
 
     private func moveAccount(_ id: String, direction: Int) {
@@ -857,9 +845,14 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     private func showAlert(title: String, message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
-        present(alert, animated: true)
+        MuseConfirmViewController.present(
+            title: title,
+            message: message,
+            confirmTitle: "好",
+            destructive: false,
+            singleButton: true,
+            from: view
+        )
     }
 
     private func reloadMuse() {
