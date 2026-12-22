@@ -87,12 +87,12 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         moreButton.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
 
         for label in [freeTitle, freeSub, extraTitle, extraSub] {
-            label.font = .systemFont(ofSize: 11, weight: .regular)
+            label.font = .systemFont(ofSize: 10.5, weight: .regular)
             label.textColor = MuseTheme.textMuted
             label.lineBreakMode = .byTruncatingTail
         }
         for label in [freeValue, extraValue] {
-            label.font = .monospacedDigitSystemFont(ofSize: 14, weight: .bold)
+            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
             label.lineBreakMode = .byTruncatingTail
         }
         for bar in [freeTrack, freeFill, extraTrack, extraFill] {
@@ -160,16 +160,14 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         extraTitle.text = "额外额度"
 
         if let pct = account.quotaFreePercent {
-            freeValue.text = "已使用 \(pct)%"
             let color = quotaColor(pct)
-            freeValue.textColor = color
+            freeValue.attributedText = quotaText(prefix: "已使用 ", value: "\(pct)%", color: color)
             freeFill.backgroundColor = color
             freeSub.text = account.quotaResetText ?? "—"
-            freeSub.textColor = MuseTheme.textMuted
+            freeSub.textColor = MuseTheme.textDim
             freePercent = max(0, min(100, pct))
         } else {
-            freeValue.text = "—"
-            freeValue.textColor = MuseTheme.textDim
+            freeValue.attributedText = quotaText(prefix: "", value: "—", color: MuseTheme.textDim)
             freeFill.backgroundColor = MuseTheme.textDim
             freeSub.text = "未同步"
             freeSub.textColor = MuseTheme.textDim
@@ -177,13 +175,11 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         }
 
         if let extra = account.quotaExtraText, !extra.isEmpty {
-            extraValue.text = "剩余 \(extra)"
-            extraValue.textColor = MuseTheme.textPrimary
+            extraValue.attributedText = quotaText(prefix: "剩余 ", value: extra, color: MuseTheme.textPrimary)
             extraSub.text = "从不过期"
-            extraSub.textColor = MuseTheme.textMuted
+            extraSub.textColor = MuseTheme.textDim
         } else {
-            extraValue.text = "—"
-            extraValue.textColor = MuseTheme.textDim
+            extraValue.attributedText = quotaText(prefix: "", value: "—", color: MuseTheme.textDim)
             extraSub.text = "未同步"
             extraSub.textColor = MuseTheme.textDim
         }
@@ -208,6 +204,24 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         } else {
             pillSpinner.stopAnimating()
         }
+    }
+
+    private func quotaText(prefix: String, value: String, color: UIColor) -> NSAttributedString {
+        let text = NSMutableAttributedString(
+            string: prefix,
+            attributes: [
+                .font: UIFont.systemFont(ofSize: 10.5, weight: .regular),
+                .foregroundColor: MuseTheme.textMuted,
+            ]
+        )
+        text.append(NSAttributedString(
+            string: value,
+            attributes: [
+                .font: UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+                .foregroundColor: color,
+            ]
+        ))
+        return text
     }
 
     private func quotaColor(_ value: Int) -> UIColor {
@@ -609,7 +623,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
         let bottomSafe = safeAreaInsets.bottom
-        let bottomShift: CGFloat = 30
+        let bottomShift: CGFloat = 10
         footerLabel.frame = CGRect(
             x: 12,
             y: bounds.height - bottomSafe - 16 + bottomShift,
@@ -674,7 +688,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let offset = scrollView.contentOffset.y
         let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         topFade.isHidden = offset <= 2
-        bottomFade.isHidden = maxY <= 2 || offset >= maxY - 2
+        bottomFade.isHidden = maxY <= 2
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
