@@ -315,8 +315,8 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let dim = UIControl()
     private let panel = UIView()
     private let titleLabel = UILabel()
-    private let collapseButton = UIButton(type: .system)
     private let reloadButton = UIButton(type: .system)
+    private let settingsButton = UIButton(type: .system)
     private let searchBox = UIView()
     private let searchIcon = UIImageView()
     private let searchField = UITextField()
@@ -363,10 +363,10 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         titleLabel.font = .systemFont(ofSize: 25, weight: .bold)
         panel.addSubview(titleLabel)
 
-        configureHeaderButton(collapseButton, symbol: "chevron.left", pointSize: 15, action: #selector(closeTapped))
-        panel.addSubview(collapseButton)
         configureHeaderButton(reloadButton, symbol: "arrow.clockwise", pointSize: 14, action: #selector(reloadTapped))
         panel.addSubview(reloadButton)
+        configureHeaderButton(settingsButton, symbol: "gearshape", pointSize: 14, action: #selector(settingsTapped))
+        panel.addSubview(settingsButton)
 
         searchBox.backgroundColor = MuseTheme.sidebarFill
         searchBox.layer.cornerRadius = 19
@@ -489,10 +489,10 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private func refreshDynamicColors() {
         panel.backgroundColor = MuseTheme.sidebarBackground
         titleLabel.textColor = MuseTheme.textPrimary
-        collapseButton.tintColor = MuseTheme.iconPrimary
         reloadButton.tintColor = MuseTheme.iconPrimary
-        collapseButton.backgroundColor = MuseTheme.sidebarFill
+        settingsButton.tintColor = MuseTheme.iconPrimary
         reloadButton.backgroundColor = MuseTheme.sidebarFill
+        settingsButton.backgroundColor = MuseTheme.sidebarFill
         searchBox.backgroundColor = MuseTheme.sidebarFill
         searchIcon.tintColor = MuseTheme.iconSearch
         searchField.textColor = MuseTheme.textPrimary
@@ -595,9 +595,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         }
 
         let top = safeAreaInsets.top + 8
-        titleLabel.frame = CGRect(x: 18, y: top, width: panelWidth - 110, height: 30)
-        collapseButton.frame = CGRect(x: panelWidth - 44, y: top + 4, width: 34, height: 34)
-        reloadButton.frame = CGRect(x: panelWidth - 84, y: top + 4, width: 34, height: 34)
+        let headerHeight: CGFloat = 30
+        let buttonSize: CGFloat = 34
+        let buttonY = top + (headerHeight - buttonSize) / 2
+        titleLabel.frame = CGRect(x: 18, y: top, width: panelWidth - 110, height: headerHeight)
+        settingsButton.frame = CGRect(x: panelWidth - 44, y: buttonY, width: buttonSize, height: buttonSize)
+        reloadButton.frame = CGRect(x: panelWidth - 84, y: buttonY, width: buttonSize, height: buttonSize)
 
         searchBox.frame = CGRect(x: 14, y: top + 44, width: panelWidth - 28, height: 38)
         searchIcon.frame = CGRect(x: 12, y: 11, width: 16, height: 16)
@@ -766,8 +769,10 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     @objc private func dimTapped() { onClose?() }
-    @objc private func closeTapped() { onClose?() }
     @objc private func reloadTapped() { onReload?() }
+    @objc private func settingsTapped() {
+        museLog("settings placeholder tapped")
+    }
     @objc private func addTapped() { onAdd?() }
     @objc private func searchChanged() { rebuildCards() }
 
