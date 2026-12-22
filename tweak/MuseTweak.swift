@@ -371,7 +371,15 @@ final class MuseWeb {
         // Temporary account-4-only UA A/B test; logged-in accounts keep Android UA.
         let websiteMode: WebsiteModeSetting
         if account.id == "104F9011-A71F-4E90-B03B-04DED6E9FCE2" {
-            websiteMode = .mobile
+            websiteMode = WebsiteModeSetting(
+                userAgentOverride: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                platformOverride: nil,
+                appVersionOverride: nil,
+                oscpuOverride: nil,
+                buildIDOverride: nil,
+                userAgentMode: 0,
+                viewportMode: 0
+            )
         } else {
             websiteMode = MuseUserAgent.websiteMode()
         }
