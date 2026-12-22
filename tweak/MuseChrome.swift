@@ -72,8 +72,8 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         pill.clipsToBounds = true
         pillDot.layer.cornerRadius = 3.5
         pillSpinner.hidesWhenStopped = true
-        pillSpinner.transform = CGAffineTransform(scaleX: 0.55, y: 0.55)
-        pillLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        pillSpinner.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
+        pillLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
         pillLabel.lineBreakMode = .byTruncatingTail
         pill.addSubview(pillDot)
         pill.addSubview(pillSpinner)
@@ -98,6 +98,8 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         for bar in [freeTrack, freeFill, extraTrack, extraFill] {
             bar.layer.cornerRadius = 3
         }
+        freeTrack.backgroundColor = MuseTheme.barTrack
+        extraTrack.backgroundColor = MuseTheme.barTrack
         freeFill.layer.cornerRadius = 3
         extraFill.layer.cornerRadius = 3
         divider.backgroundColor = MuseTheme.line
@@ -235,12 +237,12 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         nameLabel.frame = CGRect(x: nameX, y: 16, width: nameWidth, height: 22)
 
         let pillTextWidth = ceil(pillLabel.intrinsicContentSize.width)
-        let pillWidth = min(140, max(58, pillTextWidth + 30))
+        let pillWidth = min(128, max(52, pillTextWidth + 24))
         let pillX = min(moreButton.frame.minX - 6 - pillWidth, nameX + nameWidth + 8)
-        pill.frame = CGRect(x: pillX, y: 15, width: pillWidth, height: 24)
-        pillDot.frame = CGRect(x: 7, y: 8.5, width: 7, height: 7)
-        pillSpinner.center = CGPoint(x: 10.5, y: 12)
-        pillLabel.frame = CGRect(x: 18, y: 3, width: max(0, pillWidth - 22), height: 18)
+        pill.frame = CGRect(x: pillX, y: 17, width: pillWidth, height: 20)
+        pillDot.frame = CGRect(x: 6, y: 7, width: 6, height: 6)
+        pillSpinner.center = CGPoint(x: 9, y: 10)
+        pillLabel.frame = CGRect(x: 15, y: 2, width: max(0, pillWidth - 19), height: 16)
 
         let top: CGFloat = 56
         let dividerX = w * 0.48
@@ -248,21 +250,21 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         let leftW = max(60, dividerX - leftX - 10)
         let rightX = dividerX + 12
         let rightW = max(60, w - 12 - rightX)
-        let barY = h - 16
+        let barY = h - 14
         let barH: CGFloat = 6
 
-        freeTitle.frame = CGRect(x: leftX, y: top, width: leftW, height: 15)
-        freeValue.frame = CGRect(x: leftX, y: top + 11, width: leftW, height: 21)
-        freeSub.frame = CGRect(x: leftX, y: top + 33, width: leftW, height: 15)
+        freeTitle.frame = CGRect(x: leftX, y: top, width: leftW, height: 14)
+        freeValue.frame = CGRect(x: leftX, y: top + 16, width: leftW, height: 20)
+        freeSub.frame = CGRect(x: leftX, y: top + 38, width: leftW, height: 14)
         freeTrack.frame = CGRect(x: leftX, y: barY, width: leftW, height: barH)
         let freeWidth = freePercent > 0 ? max(6, leftW * CGFloat(freePercent) / 100.0) : 0
         freeFill.frame = CGRect(x: leftX, y: barY, width: freeWidth, height: barH)
 
-        divider.frame = CGRect(x: dividerX, y: top, width: 1, height: h - 24)
+        divider.frame = CGRect(x: dividerX, y: top, width: 1, height: max(0, barY - top - 3))
 
-        extraTitle.frame = CGRect(x: rightX, y: top, width: rightW, height: 15)
-        extraValue.frame = CGRect(x: rightX, y: top + 11, width: rightW, height: 21)
-        extraSub.frame = CGRect(x: rightX, y: top + 33, width: rightW, height: 15)
+        extraTitle.frame = CGRect(x: rightX, y: top, width: rightW, height: 14)
+        extraValue.frame = CGRect(x: rightX, y: top + 16, width: rightW, height: 20)
+        extraSub.frame = CGRect(x: rightX, y: top + 38, width: rightW, height: 14)
         extraTrack.frame = CGRect(x: rightX, y: barY, width: rightW, height: barH)
         let extraWidth = extraPercent > 0 ? max(6, rightW * CGFloat(extraPercent) / 100.0) : 0
         extraFill.frame = CGRect(x: rightX, y: barY, width: extraWidth, height: barH)
@@ -328,7 +330,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
     private let addSub = UILabel()
     private let footerLabel = UILabel()
 
-    private let cardHeight: CGFloat = 120
+    private let cardHeight: CGFloat = 124
     private let cardGap: CGFloat = 8
     private var panelWidth: CGFloat = 330
     private var animationGeneration = 0
@@ -597,12 +599,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
         let bottomSafe = safeAreaInsets.bottom
-        footerLabel.frame = CGRect(x: 12, y: bounds.height - bottomSafe - 26, width: panelWidth - 24, height: 16)
+        footerLabel.frame = CGRect(x: 12, y: bounds.height - bottomSafe - 16, width: panelWidth - 24, height: 16)
 
         let addHeight: CGFloat = 68
         addCard.frame = CGRect(
             x: 14,
-            y: footerLabel.frame.minY - 8 - addHeight,
+            y: footerLabel.frame.minY - 6 - addHeight,
             width: panelWidth - 28,
             height: addHeight
         )
