@@ -327,8 +327,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let emptyLabel = UILabel()
     private let addCard = UIControl()
     private var addCardNaturalY: CGFloat = 0
-    private var addCardPinnedY: CGFloat = 0
-    private var addCardPinned = false
     private let addCircle = UIView()
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
@@ -424,7 +422,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addCard.layer.shadowOffset = CGSize(width: 0, height: 3)
         addCard.clipsToBounds = false
         addCard.addTarget(self, action: #selector(addTapped), for: .touchUpInside)
-        panel.addSubview(addCard)
+        scrollView.addSubview(addCard)
 
         addCircle.backgroundColor = MuseTheme.blue.withAlphaComponent(0.14)
         addCircle.layer.cornerRadius = 20
@@ -620,27 +618,23 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
             )
         }
         let cardsHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
-        let followHeight = cards.isEmpty ? 58 : cardsHeight
-        let naturalY = scrollTop + followHeight + gap
-        let pinnedY = scrollBottom - addHeight
-        let isPinned = naturalY > pinnedY
-        addCardNaturalY = naturalY
-        addCardPinnedY = pinnedY
-        addCardPinned = isPinned
+        let addY = cards.isEmpty ? 58 : cardsHeight + gap
+        addCardNaturalY = addY
         addCard.frame = CGRect(
             x: 12,
-            y: isPinned ? pinnedY : naturalY - scrollView.contentOffset.y,
+            y: addY,
             width: panelWidth - 24,
             height: addHeight
         )
-        scrollView.contentSize = CGSize(width: panelWidth, height: cardsHeight)
-        scrollView.contentInset.bottom = isPinned ? addHeight + gap : 0
-        scrollView.verticalScrollIndicatorInsets.bottom = scrollView.contentInset.bottom
+        let contentHeight = addY + addHeight + 2
+        scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
+        scrollView.contentInset = .zero
+        scrollView.verticalScrollIndicatorInsets = .zero
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
         layoutAddCard()
         layoutScrollFades()
+        updateAddCardSticky()
         updateScrollFades()
-        panel.bringSubviewToFront(addCard)
     }
 
     private func layoutScrollFades() {
@@ -654,7 +648,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         fadeContainer.frame = scrollView.frame
         fadeContainer.isHidden = scrollView.bounds.height <= 0
         panel.bringSubviewToFront(fadeContainer)
-        panel.bringSubviewToFront(addCard)
         topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
@@ -681,15 +674,20 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        updateAddCardPosition()
+        updateAddCardSticky()
         updateScrollFades()
     }
 
-    private func updateAddCardPosition() {
-        if addCardPinned {
-            addCard.frame.origin.y = addCardPinnedY
-        } else {
-            addCard.frame.origin.y = addCardNaturalY - scrollView.contentOffset.y
+    private func updateAddCardSticky() {
+        let maxOffset = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+        let overflows = scrollView.contentSize.height > scrollView.bounds.height + 2
+        if overflows && scrollView.contentOffset.y >= maxOffset - 1 {
+            let y = scrollView.contentOffset.y + scrollView.bounds.height - addCard.bounds.height
+            if abs(addCard.frame.minY - y) > 0.5 {
+                addCard.frame.origin.y = y
+            }
+        } else if abs(addCard.frame.minY - addCardNaturalY) > 0.5 {
+            addCard.frame.origin.y = addCardNaturalY
         }
     }
 
