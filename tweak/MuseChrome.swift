@@ -65,7 +65,7 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         avatarImage.isHidden = true
 
         nameLabel.textColor = MuseTheme.textPrimary
-        nameLabel.font = .systemFont(ofSize: 16, weight: .bold)
+        nameLabel.font = .systemFont(ofSize: 16.5, weight: .semibold)
         nameLabel.lineBreakMode = .byTruncatingTail
 
         pill.layer.cornerRadius = 12
@@ -87,19 +87,19 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         moreButton.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
 
         for label in [freeTitle, freeSub, extraTitle, extraSub] {
-            label.font = .systemFont(ofSize: 10.2, weight: .regular)
+            label.font = .systemFont(ofSize: 11, weight: .regular)
             label.textColor = MuseTheme.textMuted
             label.lineBreakMode = .byTruncatingTail
         }
         for label in [freeValue, extraValue] {
-            label.font = .systemFont(ofSize: 13, weight: .bold)
+            label.font = .monospacedDigitSystemFont(ofSize: 14, weight: .bold)
             label.lineBreakMode = .byTruncatingTail
         }
         for bar in [freeTrack, freeFill, extraTrack, extraFill] {
-            bar.layer.cornerRadius = 2.5
+            bar.layer.cornerRadius = 3
         }
-        freeFill.layer.cornerRadius = 2.5
-        extraFill.layer.cornerRadius = 2.5
+        freeFill.layer.cornerRadius = 3
+        extraFill.layer.cornerRadius = 3
         divider.backgroundColor = MuseTheme.line
 
         for view in [avatarRing, avatarFallback, avatarImage, nameLabel, pill, moreButton,
@@ -242,26 +242,30 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         pillSpinner.center = CGPoint(x: 10.5, y: 12)
         pillLabel.frame = CGRect(x: 18, y: 3, width: max(0, pillWidth - 22), height: 18)
 
-        let top: CGFloat = 54
+        let top: CGFloat = 56
         let dividerX = w * 0.48
         let leftX: CGFloat = 12
         let leftW = max(60, dividerX - leftX - 10)
         let rightX = dividerX + 12
         let rightW = max(60, w - 12 - rightX)
+        let barY = h - 16
+        let barH: CGFloat = 6
 
-        freeTitle.frame = CGRect(x: leftX, y: top, width: leftW, height: 14)
-        freeValue.frame = CGRect(x: leftX, y: top + 10, width: leftW, height: 19)
-        freeSub.frame = CGRect(x: leftX, y: top + 30, width: leftW, height: 14)
-        freeTrack.frame = CGRect(x: leftX, y: h - 14, width: leftW, height: 5)
-        freeFill.frame = CGRect(x: leftX, y: h - 14, width: leftW * CGFloat(freePercent) / 100.0, height: 5)
+        freeTitle.frame = CGRect(x: leftX, y: top, width: leftW, height: 15)
+        freeValue.frame = CGRect(x: leftX, y: top + 11, width: leftW, height: 21)
+        freeSub.frame = CGRect(x: leftX, y: top + 33, width: leftW, height: 15)
+        freeTrack.frame = CGRect(x: leftX, y: barY, width: leftW, height: barH)
+        let freeWidth = freePercent > 0 ? max(6, leftW * CGFloat(freePercent) / 100.0) : 0
+        freeFill.frame = CGRect(x: leftX, y: barY, width: freeWidth, height: barH)
 
-        divider.frame = CGRect(x: dividerX, y: top, width: 1, height: h - 22)
+        divider.frame = CGRect(x: dividerX, y: top, width: 1, height: h - 24)
 
-        extraTitle.frame = CGRect(x: rightX, y: top, width: rightW, height: 14)
-        extraValue.frame = CGRect(x: rightX, y: top + 10, width: rightW, height: 19)
-        extraSub.frame = CGRect(x: rightX, y: top + 30, width: rightW, height: 14)
-        extraTrack.frame = CGRect(x: rightX, y: h - 14, width: rightW, height: 5)
-        extraFill.frame = CGRect(x: rightX, y: h - 14, width: rightW * CGFloat(extraPercent) / 100.0, height: 5)
+        extraTitle.frame = CGRect(x: rightX, y: top, width: rightW, height: 15)
+        extraValue.frame = CGRect(x: rightX, y: top + 11, width: rightW, height: 21)
+        extraSub.frame = CGRect(x: rightX, y: top + 33, width: rightW, height: 15)
+        extraTrack.frame = CGRect(x: rightX, y: barY, width: rightW, height: barH)
+        let extraWidth = extraPercent > 0 ? max(6, rightW * CGFloat(extraPercent) / 100.0) : 0
+        extraFill.frame = CGRect(x: rightX, y: barY, width: extraWidth, height: barH)
     }
 
     @objc private func selectTapped() { onSelect?() }
@@ -324,7 +328,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
     private let addSub = UILabel()
     private let footerLabel = UILabel()
 
-    private let cardHeight: CGFloat = 114
+    private let cardHeight: CGFloat = 120
     private let cardGap: CGFloat = 8
     private var panelWidth: CGFloat = 330
     private var animationGeneration = 0
