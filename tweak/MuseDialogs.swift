@@ -32,6 +32,7 @@ final class MuseOverlay {
         win.addSubview(cover)
         cover.addSubview(controller.view)
         cover.layoutIfNeeded()
+        (controller as? MuseOverlayAnimated)?.animateIn()
         controller.beginAppearanceTransition(true, animated: false)
         controller.endAppearanceTransition()
 
@@ -77,7 +78,11 @@ private enum MuseDialog {
     }
 }
 
-final class MuseSheetViewController: UIViewController {
+protocol MuseOverlayAnimated: AnyObject {
+    func animateIn()
+}
+
+final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
     private let dim = UIControl()
     private let panel = UIView()
     private let titleLabel = UILabel()
@@ -85,6 +90,7 @@ final class MuseSheetViewController: UIViewController {
     private let cancelButton = UIButton(type: .system)
     private let sheetTitle: String
     private let actions: [MuseSheetAction]
+    private var didAnimateIn = false
 
     static func present(title: String, actions: [MuseSheetAction], from view: UIView) {
         MuseDialog.present(MuseSheetViewController(title: title, actions: actions), from: view)
@@ -194,6 +200,13 @@ final class MuseSheetViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        animateIn()
+    }
+
+    func animateIn() {
+        guard !didAnimateIn else { return }
+        didAnimateIn = true
+        view.layoutIfNeeded()
         UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2) {
             self.panel.transform = .identity
             self.dim.alpha = 1
