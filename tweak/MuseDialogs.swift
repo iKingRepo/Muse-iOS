@@ -1,5 +1,12 @@
 import UIKit
 
+enum MuseDialogMetrics {
+    static func width(for view: UIView) -> CGFloat {
+        let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
+        return min(330, width * 0.88)
+    }
+}
+
 struct MuseSheetAction {
     let title: String
     let subtitle: String?
@@ -151,7 +158,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
         panel.backgroundColor = MuseTheme.cardBackground
         panel.translatesAutoresizingMaskIntoConstraints = false
         panel.layer.cornerRadius = 24
-        panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        panel.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         panel.clipsToBounds = true
         view.addSubview(panel)
 
@@ -178,6 +185,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
         cancelButton.backgroundColor = MuseTheme.sidebarFill
         cancelButton.layer.cornerRadius = 14
         cancelButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: cancelButton)
         panel.addSubview(cancelButton)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -188,8 +196,8 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
             dim.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            panel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            panel.widthAnchor.constraint(equalToConstant: MuseDialogMetrics.width(for: view)),
+            panel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
 
             grab.topAnchor.constraint(equalTo: panel.topAnchor, constant: 8),
             grab.centerXAnchor.constraint(equalTo: panel.centerXAnchor),
@@ -208,7 +216,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
             cancelButton.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -14),
             cancelButton.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 12),
             cancelButton.heightAnchor.constraint(equalToConstant: 48),
-            cancelButton.bottomAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+            cancelButton.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -10),
         ])
 
         for (index, action) in actions.enumerated() {
@@ -231,7 +239,10 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
             }
         }
 
-        panel.transform = CGAffineTransform(translationX: 0, y: 420)
+        panel.transform = CGAffineTransform(
+            translationX: -MuseDialogMetrics.width(for: view) - 20,
+            y: 0
+        )
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -305,6 +316,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
         }
 
         row.addTarget(self, action: #selector(rowTapped(_:)), for: .touchUpInside)
+        MusePressFeedback.attach(to: row, scale: 0.98)
         return row
     }
 
@@ -314,7 +326,10 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
         guard let index = rows.firstIndex(of: sender), index < actions.count else { return }
         let action = actions[index]
         UIView.animate(withDuration: 0.18, animations: {
-            self.panel.transform = CGAffineTransform(translationX: 0, y: 420)
+            self.panel.transform = CGAffineTransform(
+                translationX: -MuseDialogMetrics.width(for: self.view) - 20,
+                y: 0
+            )
             self.dim.alpha = 0
         }) { _ in
             MuseOverlay.shared.dismiss {
@@ -326,7 +341,10 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
     @objc private func closeTapped() {
         museLog("sheet close tapped")
         UIView.animate(withDuration: 0.18, animations: {
-            self.panel.transform = CGAffineTransform(translationX: 0, y: 420)
+            self.panel.transform = CGAffineTransform(
+                translationX: -MuseDialogMetrics.width(for: self.view) - 20,
+                y: 0
+            )
             self.dim.alpha = 0
         }) { _ in
             MuseOverlay.shared.dismiss()
@@ -388,6 +406,7 @@ final class MuseConfirmViewController: UIViewController {
 
         card.backgroundColor = MuseTheme.cardBackground
         card.layer.cornerRadius = 22
+        card.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         card.layer.shadowColor = UIColor.black.cgColor
         card.layer.shadowOpacity = 0.18
         card.layer.shadowRadius = 18
@@ -427,6 +446,7 @@ final class MuseConfirmViewController: UIViewController {
         confirmButton.backgroundColor = destructive ? MuseTheme.red : MuseTheme.blue
         confirmButton.layer.cornerRadius = 13
         confirmButton.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: confirmButton)
         card.addSubview(confirmButton)
         confirmButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -436,6 +456,7 @@ final class MuseConfirmViewController: UIViewController {
         cancelButton.backgroundColor = MuseTheme.sidebarFill
         cancelButton.layer.cornerRadius = 13
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: cancelButton)
         card.addSubview(cancelButton)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
         cancelButton.isHidden = singleButton
@@ -446,9 +467,9 @@ final class MuseConfirmViewController: UIViewController {
             dim.topAnchor.constraint(equalTo: view.topAnchor),
             dim.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            card.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             card.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            card.widthAnchor.constraint(equalToConstant: 300),
+            card.widthAnchor.constraint(equalToConstant: MuseDialogMetrics.width(for: view)),
 
             iconWrap.topAnchor.constraint(equalTo: card.topAnchor, constant: 22),
             iconWrap.centerXAnchor.constraint(equalTo: card.centerXAnchor),
@@ -523,7 +544,7 @@ final class MuseFormViewController: UIViewController {
 
         panel.backgroundColor = MuseTheme.cardBackground
         panel.layer.cornerRadius = 24
-        panel.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        panel.layer.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         panel.clipsToBounds = true
         view.addSubview(panel)
         panel.translatesAutoresizingMaskIntoConstraints = false
@@ -579,6 +600,7 @@ final class MuseFormViewController: UIViewController {
         saveButton.backgroundColor = MuseTheme.blue
         saveButton.layer.cornerRadius = 14
         saveButton.addTarget(self, action: #selector(saveTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: saveButton)
         panel.addSubview(saveButton)
         saveButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -588,6 +610,7 @@ final class MuseFormViewController: UIViewController {
         cancelButton.backgroundColor = MuseTheme.sidebarFill
         cancelButton.layer.cornerRadius = 14
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
+        MusePressFeedback.attach(to: cancelButton)
         panel.addSubview(cancelButton)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
 
@@ -605,8 +628,8 @@ final class MuseFormViewController: UIViewController {
             dim.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             panel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            panel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            panel.widthAnchor.constraint(equalToConstant: MuseDialogMetrics.width(for: view)),
+            panel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
 
             titleLabel.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 20),
             titleLabel.topAnchor.constraint(equalTo: panel.topAnchor, constant: 22),
@@ -616,7 +639,7 @@ final class MuseFormViewController: UIViewController {
             fieldsStack.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 14),
 
             cancelButton.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
-            cancelButton.bottomAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            cancelButton.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -12),
             cancelButton.heightAnchor.constraint(equalToConstant: 46),
             saveButton.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16),
             saveButton.bottomAnchor.constraint(equalTo: cancelButton.bottomAnchor),
