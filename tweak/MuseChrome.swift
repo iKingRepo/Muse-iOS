@@ -681,11 +681,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         updateScrollFades()
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        layoutScrollFades()
-    }
-
     private func layoutAddCard() {
         addDash.frame = addCard.bounds
         let rect = addCard.bounds.insetBy(dx: 1, dy: 1)
@@ -703,6 +698,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         super.traitCollectionDidChange(previousTraitCollection)
         refreshDynamicColors()
         rebuildCards()
+        layoutScrollFades()
     }
 
     @objc private func dimTapped() { onClose?() }
