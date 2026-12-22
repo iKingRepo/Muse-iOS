@@ -318,6 +318,14 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let reloadButton = UIButton(type: .system)
     private let settingsButton = UIButton(type: .system)
     private let searchBox = UIView()
+    private let refreshHeader = UIView()
+    private let refreshIcon = UIImageView()
+    private let refreshSpinner = UIActivityIndicatorView(style: .medium)
+    private let refreshLabel = UILabel()
+    private let refreshThreshold: CGFloat = 64
+    private var refreshArmed = false
+    private var isRefreshingList = false
+    private var listRefreshGeneration = 0
     private let searchIcon = UIImageView()
     private let searchField = UITextField()
     private let scrollView = UIScrollView()
@@ -398,6 +406,24 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         scrollView.alwaysBounceVertical = true
         scrollView.clipsToBounds = true
         panel.addSubview(scrollView)
+
+        refreshHeader.isUserInteractionEnabled = false
+        refreshHeader.alpha = 0
+        scrollView.addSubview(refreshHeader)
+        refreshIcon.image = UIImage(
+            systemName: "arrow.down",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        )
+        refreshIcon.tintColor = MuseTheme.iconPrimary
+        refreshHeader.addSubview(refreshIcon)
+        refreshSpinner.color = MuseTheme.iconPrimary
+        refreshSpinner.hidesWhenStopped = true
+        refreshHeader.addSubview(refreshSpinner)
+        refreshLabel.text = "下拉刷新"
+        refreshLabel.textColor = MuseTheme.textMuted
+        refreshLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        refreshHeader.addSubview(refreshLabel)
+
         fadeContainer.backgroundColor = .clear
         fadeContainer.isUserInteractionEnabled = false
         panel.addSubview(fadeContainer)
@@ -496,6 +522,9 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchBox.backgroundColor = MuseTheme.sidebarFill
         searchIcon.tintColor = MuseTheme.iconSearch
         searchField.textColor = MuseTheme.textPrimary
+        refreshIcon.tintColor = MuseTheme.iconPrimary
+        refreshSpinner.color = MuseTheme.iconPrimary
+        refreshLabel.textColor = MuseTheme.textMuted
         searchField.attributedPlaceholder = NSAttributedString(
             string: "搜索账号或标签",
             attributes: [.foregroundColor: MuseTheme.textDim]
@@ -606,6 +635,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchIcon.frame = CGRect(x: 12, y: 11, width: 16, height: 16)
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
+        refreshHeader.frame = CGRect(x: 0, y: -44, width: panelWidth, height: 44)
+        let refreshCenterX = panelWidth / 2
+        refreshIcon.frame = CGRect(x: refreshCenterX - 35, y: 14, width: 16, height: 16)
+        refreshSpinner.frame = CGRect(x: refreshCenterX - 37, y: 12, width: 20, height: 20)
+        refreshLabel.frame = CGRect(x: refreshCenterX - 14, y: 12, width: 90, height: 20)
+
         let bottomSafe = safeAreaInsets.bottom
         let addHeight: CGFloat = 72
         let gap: CGFloat = 10
@@ -689,6 +724,65 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateAddCardPosition()
         updateScrollFades()
+        updatePullRefresh()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        guard !isRefreshingList else { return }
+        let pull = max(0, -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
+        guard pull >= refreshThreshold else { return }
+        beginListRefresh()
+    }
+
+    private func updatePullRefresh() {
+        let pull = max(0, -(scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
+        guard !isRefreshingList else { return }
+        if pull <= 0.5 {
+            refreshHeader.alpha = 0
+            return
+        }
+        refreshHeader.alpha = min(1, pull / 24)
+        if pull >= refreshThreshold {
+            refreshLabel.text = "松手刷新"
+            refreshIcon.transform = CGAffineTransform(rotationAngle: .pi)
+            if !refreshArmed {
+                refreshArmed = true
+                MuseHaptic.medium()
+            }
+        } else {
+            refreshLabel.text = "下拉刷新"
+            refreshIcon.transform = .identity
+            if pull < refreshThreshold - 8 {
+                refreshArmed = false
+            }
+        }
+    }
+
+    private func beginListRefresh() {
+        isRefreshingList = true
+        refreshArmed = false
+        listRefreshGeneration += 1
+        let generation = listRefreshGeneration
+        refreshLabel.text = "正在刷新…"
+        refreshIcon.isHidden = true
+        refreshSpinner.startAnimating()
+        refreshHeader.alpha = 1
+        onReload?()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.listRefreshGeneration == generation else { return }
+            self.endListRefresh()
+        }
+    }
+
+    private func endListRefresh() {
+        listRefreshGeneration += 1
+        isRefreshingList = false
+        refreshSpinner.stopAnimating()
+        refreshIcon.isHidden = false
+        refreshLabel.text = "下拉刷新"
+        refreshIcon.transform = .identity
+        refreshHeader.alpha = 0
+        refreshArmed = false
     }
 
     private func updateAddCardPosition() {
@@ -782,6 +876,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     func show(animated: Bool) {
+        endListRefresh()
         animationGeneration += 1
         isHidden = false
         isUserInteractionEnabled = true
