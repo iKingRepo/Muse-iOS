@@ -226,8 +226,10 @@ final class MuseWeb {
     private var failedByAccount: Set<String> = []
     private var loginStateByAccount: [String: MuseLoginState] = [:]
     private var loginProbeGeneration = 0
+    private var protectedAccountIds: Set<String> = []
     var onBackgroundColorChange: ((UIColor) -> Void)?
     var onPageSettled: ((String) -> Void)?
+    var onAccountRefreshFinished: ((String) -> Void)?
     var onStatusChanged: (() -> Void)?
     var onLoadingChange: ((Bool) -> Void)?
     var onAccountChanged: (() -> Void)?
@@ -269,6 +271,7 @@ final class MuseWeb {
         museLog("page stop account=\(bundle.accountId) success=\(success)")
         pageLoadingChanged(false, session: session)
         refreshLoginStates()
+        onAccountRefreshFinished?(bundle.accountId)
     }
 
     func isLoading(_ accountId: String) -> Bool {
@@ -450,7 +453,7 @@ final class MuseWeb {
         let limit = MuseConfig.sessionLimit
         while bundles.count > limit {
             let candidates = bundles.values
-                .filter { $0.accountId != accountId }
+                .filter { $0.accountId != accountId && !protectedAccountIds.contains($0.accountId) }
                 .sorted { $0.lastUsed < $1.lastUsed }
             guard let victim = candidates.first else { break }
             victim.session.close()
@@ -484,6 +487,19 @@ final class MuseWeb {
 
     func reload() {
         activeSession?.reload()
+    }
+
+    func reloadAccount(_ accountId: String) {
+        guard let bundle = bundles[accountId] else { return }
+        bundle.session.reload()
+    }
+
+    func setProtectedAccount(_ accountId: String, _ isProtected: Bool) {
+        if isProtected {
+            protectedAccountIds.insert(accountId)
+        } else {
+            protectedAccountIds.remove(accountId)
+        }
     }
 }
 
@@ -526,6 +542,14 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     private var isLoading = false
     private var pinchLogged = false
     private var statusTimer: Timer?
+    private var refreshQueue: [String] = []
+    private var refreshInFlight: Set<String> = []
+    private var refreshTimeouts: [String: DispatchWorkItem] = [:]
+    private var refreshCompleted = 0
+    private var refreshTotal = 0
+    private var refreshCompletion: (() -> Void)?
+    private let refreshConcurrency = 3
+    private let refreshTimeout: TimeInterval = 12
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -582,6 +606,12 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         sidebar.applyBackgroundColor(currentBackgroundColor)
         sidebar.onClose = { [weak self] in self?.closeSidebar(animated: true) }
         sidebar.onReload = { [weak self] in self?.reloadMuse() }
+        sidebar.onRefreshAll = { [weak self] completion in
+            self?.refreshAllAccounts(completion: completion)
+        }
+        MuseWeb.shared.onAccountRefreshFinished = { [weak self] accountId in
+            self?.refreshAccountFinished(accountId)
+        }
         sidebar.onSelectAccount = { [weak self] id in self?.switchToAccount(id) }
         sidebar.onAdd = { [weak self] in self?.addAccount() }
         sidebar.onEdit = { [weak self] id in self?.editAccount(id) }
@@ -661,6 +691,79 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
             statuses[account.id] = MuseWeb.shared.status(for: account)
         }
         sidebar.configure(accounts: store.accounts, currentId: store.currentId, statuses: statuses)
+    }
+
+    private func refreshAllAccounts(completion: @escaping () -> Void) {
+        guard refreshInFlight.isEmpty, refreshQueue.isEmpty else {
+            completion()
+            return
+        }
+        let accounts = MuseAccountStore.shared.accounts
+        guard !accounts.isEmpty else {
+            completion()
+            return
+        }
+        refreshQueue = accounts.map(\.id)
+        refreshTotal = accounts.count
+        refreshCompleted = 0
+        refreshCompletion = completion
+        sidebar.setRefreshProgress(completed: 0, total: refreshTotal)
+        museLog("refresh all start total=\(refreshTotal) concurrent=\(refreshConcurrency)")
+        pumpRefreshQueue()
+    }
+
+    private func pumpRefreshQueue() {
+        while refreshInFlight.count < refreshConcurrency, !refreshQueue.isEmpty {
+            let id = refreshQueue.removeFirst()
+            guard let account = MuseAccountStore.shared.account(id: id) else { continue }
+            refreshInFlight.insert(id)
+            MuseWeb.shared.setProtectedAccount(id, true)
+            startRefreshAccount(account)
+        }
+        if refreshInFlight.isEmpty && refreshQueue.isEmpty {
+            finishAllRefresh()
+        }
+    }
+
+    private func startRefreshAccount(_ account: MuseAccount) {
+        let id = account.id
+        let work = DispatchWorkItem { [weak self] in
+            self?.refreshAccountFinished(id, timedOut: true)
+        }
+        refreshTimeouts[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + refreshTimeout, execute: work)
+        if MuseWeb.shared.hasSession(for: id) {
+            if !MuseWeb.shared.isLoading(id) {
+                MuseWeb.shared.reloadAccount(id)
+            }
+        } else {
+            _ = MuseWeb.shared.preloadAccount(account)
+        }
+        museLog("refresh start id=\(id.prefix(8)) inflight=\(refreshInFlight.count) queue=\(refreshQueue.count)")
+    }
+
+    private func refreshAccountFinished(_ id: String, timedOut: Bool = false) {
+        guard refreshInFlight.contains(id) else { return }
+        refreshInFlight.remove(id)
+        refreshTimeouts.removeValue(forKey: id)?.cancel()
+        MuseWeb.shared.setProtectedAccount(id, false)
+        refreshCompleted += 1
+        sidebar.setRefreshProgress(completed: refreshCompleted, total: refreshTotal)
+        museLog("refresh done id=\(id.prefix(8)) \(refreshCompleted)/\(refreshTotal)\(timedOut ? " timeout" : "")")
+        pumpRefreshQueue()
+    }
+
+    private func finishAllRefresh() {
+        refreshTimeouts.values.forEach { $0.cancel() }
+        refreshTimeouts.removeAll()
+        MuseWeb.shared.refreshLoginStates()
+        refreshChrome()
+        let completion = refreshCompletion
+        refreshCompletion = nil
+        refreshTotal = 0
+        refreshCompleted = 0
+        museLog("refresh all done")
+        completion?()
     }
 
     @objc private func handleMemoryWarning() {
