@@ -68,9 +68,9 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         nameLabel.font = .systemFont(ofSize: 16.5, weight: .semibold)
         nameLabel.lineBreakMode = .byTruncatingTail
 
-        pill.layer.cornerRadius = 12
         pill.clipsToBounds = true
-        pillDot.layer.cornerRadius = 3.5
+        pill.layer.cornerCurve = .continuous
+        pillDot.layer.cornerRadius = 3
         pillSpinner.hidesWhenStopped = true
         pillSpinner.transform = CGAffineTransform(scaleX: 0.45, y: 0.45)
         pillLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
@@ -240,6 +240,7 @@ final class MuseAccountCard: UIView, UIGestureRecognizerDelegate {
         let pillWidth = min(128, max(52, pillTextWidth + 24))
         let pillX = min(moreButton.frame.minX - 6 - pillWidth, nameX + nameWidth + 8)
         pill.frame = CGRect(x: pillX, y: 17, width: pillWidth, height: 20)
+        pill.layer.cornerRadius = pill.bounds.height / 2
         pillDot.frame = CGRect(x: 6, y: 7, width: 6, height: 6)
         pillSpinner.center = CGPoint(x: 9, y: 10)
         pillLabel.frame = CGRect(x: 15, y: 2, width: max(0, pillWidth - 19), height: 16)
@@ -302,7 +303,7 @@ enum MuseAvatarCache {
     }
 }
 
-final class MuseSidebarView: UIView, UITextFieldDelegate {
+final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     var onClose: (() -> Void)?
     var onReload: (() -> Void)?
     var onSelectAccount: ((String) -> Void)?
@@ -321,6 +322,8 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
     private let searchIcon = UIImageView()
     private let searchField = UITextField()
     private let scrollView = UIScrollView()
+    private let topFade = CAGradientLayer()
+    private let bottomFade = CAGradientLayer()
     private let emptyLabel = UILabel()
     private let addCard = UIControl()
     private let addDash = CAShapeLayer()
@@ -393,10 +396,17 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         searchField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
         searchBox.addSubview(searchField)
 
+        scrollView.delegate = self
         scrollView.showsVerticalScrollIndicator = false
         scrollView.alwaysBounceVertical = true
         scrollView.clipsToBounds = true
         panel.addSubview(scrollView)
+        for fade in [topFade, bottomFade] {
+            fade.startPoint = CGPoint(x: 0.5, y: 0)
+            fade.endPoint = CGPoint(x: 0.5, y: 1)
+            fade.isHidden = true
+            panel.layer.addSublayer(fade)
+        }
 
         emptyLabel.text = "没有匹配的账号"
         emptyLabel.textColor = MuseTheme.textDim
@@ -599,7 +609,13 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
         let bottomSafe = safeAreaInsets.bottom
-        footerLabel.frame = CGRect(x: 12, y: bounds.height - bottomSafe - 16, width: panelWidth - 24, height: 16)
+        let bottomShift: CGFloat = 30
+        footerLabel.frame = CGRect(
+            x: 12,
+            y: bounds.height - bottomSafe - 16 + bottomShift,
+            width: panelWidth - 24,
+            height: 16
+        )
 
         let addHeight: CGFloat = 68
         addCard.frame = CGRect(
@@ -625,6 +641,49 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
         let contentHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
         scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
+        layoutScrollFades()
+        updateScrollFades()
+    }
+
+    private func layoutScrollFades() {
+        let fadeHeight: CGFloat = 18
+        let colors = fadeColors()
+        topFade.colors = colors.top
+        bottomFade.colors = colors.bottom
+        let top = scrollView.frame.minY
+        let height = min(fadeHeight, max(0, scrollView.frame.height / 2))
+        topFade.frame = CGRect(x: 0, y: top, width: panelWidth, height: height)
+        bottomFade.frame = CGRect(
+            x: 0,
+            y: scrollView.frame.maxY - height,
+            width: panelWidth,
+            height: height
+        )
+    }
+
+    private func fadeColors() -> (top: [CGColor], bottom: [CGColor]) {
+        let background = MuseTheme.sidebarBackground.resolvedColor(with: traitCollection)
+        let clear = background.withAlphaComponent(0)
+        return (
+            [background.cgColor, clear.cgColor],
+            [clear.cgColor, background.cgColor]
+        )
+    }
+
+    private func updateScrollFades() {
+        let offset = scrollView.contentOffset.y
+        let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+        topFade.isHidden = offset <= 2
+        bottomFade.isHidden = maxY <= 2 || offset >= maxY - 2
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateScrollFades()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        layoutScrollFades()
     }
 
     private func layoutAddCard() {
