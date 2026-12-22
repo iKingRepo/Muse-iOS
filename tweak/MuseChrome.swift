@@ -326,7 +326,6 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     private let bottomFade = CAGradientLayer()
     private let emptyLabel = UILabel()
     private let addCard = UIControl()
-    private let addDash = CAShapeLayer()
     private let addCircle = UIView()
     private let addPlus = UIImageView()
     private let addTitle = UILabel()
@@ -413,12 +412,14 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         scrollView.addSubview(emptyLabel)
 
         addCard.backgroundColor = MuseTheme.cardBackground
-        addCard.layer.cornerRadius = 16
-        addDash.fillColor = UIColor.clear.cgColor
-        addDash.lineWidth = 1.4
-        addDash.lineDashPattern = [6, 5]
-        addDash.strokeColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
-        addCard.layer.addSublayer(addDash)
+        addCard.layer.cornerRadius = 20
+        addCard.layer.borderWidth = 0.7
+        addCard.layer.borderColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
+        addCard.layer.shadowColor = UIColor.black.cgColor
+        addCard.layer.shadowOpacity = 0.05
+        addCard.layer.shadowRadius = 12
+        addCard.layer.shadowOffset = CGSize(width: 0, height: 3)
+        addCard.clipsToBounds = false
         addCard.addTarget(self, action: #selector(addTapped), for: .touchUpInside)
         panel.addSubview(addCard)
 
@@ -498,7 +499,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         )
         emptyLabel.textColor = MuseTheme.textDim
         addCard.backgroundColor = MuseTheme.cardBackground
-        addDash.strokeColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
+        addCard.layer.borderColor = MuseTheme.cardBorder.resolvedColor(with: traitCollection).cgColor
         addPlus.tintColor = MuseTheme.blue
         updateAddTitle()
         addSub.textColor = MuseTheme.textMuted
@@ -599,19 +600,14 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         searchField.frame = CGRect(x: 36, y: 0, width: searchBox.bounds.width - 48, height: 38)
 
         let bottomSafe = safeAreaInsets.bottom
-        let addHeight: CGFloat = 68
-        let addBottom = bounds.height - bottomSafe - 2
-        addCard.frame = CGRect(
-            x: 14,
-            y: addBottom - addHeight,
-            width: panelWidth - 28,
-            height: addHeight
-        )
-        layoutAddCard()
-
+        let addHeight: CGFloat = 72
+        let gap: CGFloat = 10
         let scrollTop = searchBox.frame.maxY + 10
-        let scrollBottom = addCard.frame.minY - 8
-        scrollView.frame = CGRect(x: 0, y: scrollTop, width: panelWidth, height: max(0, scrollBottom - scrollTop))
+        let scrollBottom = bounds.height - bottomSafe - 2
+        scrollView.frame = CGRect(
+            x: 0, y: scrollTop, width: panelWidth,
+            height: max(0, scrollBottom - scrollTop)
+        )
 
         for (index, card) in cards.enumerated() {
             card.frame = CGRect(
@@ -624,8 +620,23 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let contentHeight = cards.isEmpty ? 0 : CGFloat(cards.count) * (cardHeight + cardGap) - cardGap + 4
         scrollView.contentSize = CGSize(width: panelWidth, height: contentHeight)
         emptyLabel.frame = CGRect(x: 0, y: 30, width: panelWidth, height: 24)
+
+        let followHeight = cards.isEmpty ? 58 : contentHeight
+        let naturalY = scrollTop + followHeight + gap
+        let pinnedY = scrollBottom - addHeight
+        let isPinned = naturalY > pinnedY
+        addCard.frame = CGRect(
+            x: 12,
+            y: min(naturalY, pinnedY),
+            width: panelWidth - 24,
+            height: addHeight
+        )
+        scrollView.contentInset.bottom = isPinned ? addHeight + gap : 0
+        scrollView.verticalScrollIndicatorInsets.bottom = scrollView.contentInset.bottom
+        layoutAddCard()
         layoutScrollFades()
         updateScrollFades()
+        panel.bringSubviewToFront(addCard)
     }
 
     private func layoutScrollFades() {
@@ -639,6 +650,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         fadeContainer.frame = scrollView.frame
         fadeContainer.isHidden = scrollView.bounds.height <= 0
         panel.bringSubviewToFront(fadeContainer)
+        panel.bringSubviewToFront(addCard)
         topFade.frame = CGRect(x: 0, y: 0, width: fadeContainer.bounds.width, height: height)
         bottomFade.frame = CGRect(
             x: 0,
@@ -661,7 +673,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         let offset = scrollView.contentOffset.y
         let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         topFade.isHidden = offset <= 2
-        bottomFade.isHidden = scrollView.contentSize.height <= 2
+        bottomFade.isHidden = maxY <= 2
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -675,27 +687,13 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     }
 
     private func updateAddTitle() {
-        let title = NSMutableAttributedString(
-            string: "添加 Muse 账号",
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 14, weight: .semibold),
-                .foregroundColor: MuseTheme.textPrimary,
-            ]
-        )
-        title.append(NSAttributedString(
-            string: " · 当前 \(accounts.count) 个",
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 11, weight: .regular),
-                .foregroundColor: MuseTheme.textMuted,
-            ]
-        ))
-        addTitle.attributedText = title
+        addTitle.text = "添加 Muse 账号"
     }
 
     private func layoutAddCard() {
-        addDash.frame = addCard.bounds
-        let rect = addCard.bounds.insetBy(dx: 1, dy: 1)
-        addDash.path = UIBezierPath(roundedRect: rect, cornerRadius: 15).cgPath
+        addCard.layer.shadowPath = UIBezierPath(
+            roundedRect: addCard.bounds, cornerRadius: 20
+        ).cgPath
 
         addCircle.frame = CGRect(x: 12, y: (addCard.bounds.height - 36) / 2, width: 36, height: 36)
         addPlus.frame = CGRect(x: addCircle.frame.midX - 8, y: addCircle.frame.midY - 8, width: 16, height: 16)
