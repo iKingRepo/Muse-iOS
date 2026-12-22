@@ -440,7 +440,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         addTitle.font = .systemFont(ofSize: 14, weight: .semibold)
         addCard.addSubview(addTitle)
 
-        addSub.text = "独立容器 · 无痕登录"
+        addSub.text = "已登录 0 个 · 未登录 0 个"
         addSub.textColor = MuseTheme.textMuted
         addSub.font = .systemFont(ofSize: 11)
         addCard.addSubview(addSub)
@@ -477,6 +477,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
         self.currentId = currentId
         self.statuses = statuses
         updateAddTitle()
+        updateAddSubtitle()
         rebuildCards()
         setNeedsLayout()
     }
@@ -665,6 +666,12 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateScrollFades()
+    }
+
+    private func updateAddSubtitle() {
+        let loggedIn = accounts.filter { statuses[$0.id] == .loggedIn }.count
+        let notLoggedIn = max(0, accounts.count - loggedIn)
+        addSub.text = "已登录 \(loggedIn) 个 · 未登录 \(notLoggedIn) 个"
     }
 
     private func updateAddTitle() {
