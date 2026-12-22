@@ -8,53 +8,75 @@ struct MuseSheetAction {
     let handler: () -> Void
 }
 
+final class MuseDialogHostController: UIViewController {
+    private let content: UIViewController
+
+    init(content: UIViewController) {
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        addChild(content)
+        content.view.frame = view.bounds
+        content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(content.view)
+        content.didMove(toParent: self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        (content as? MuseOverlayAnimated)?.animateIn()
+    }
+}
+
 final class MuseOverlay {
     static let shared = MuseOverlay()
-    private weak var host: UIWindow?
-    private var cover: UIView?
-    private var controller: UIViewController?
+    private weak var presenter: UIViewController?
+    private weak var hostController: MuseDialogHostController?
 
     func present(_ controller: UIViewController, in preferredWindow: UIWindow?) {
-        guard cover == nil else { return }
-        guard let win = preferredWindow
-            ?? UIApplication.shared.windows.first(where: { $0.isKeyWindow })
-            ?? UIApplication.shared.windows.first else {
-            museLog("overlay no window")
+        guard hostController == nil else { return }
+        guard let presenter = MuseDialog.topPresenter(in: preferredWindow) else {
+            museLog("overlay no presenter")
             return
         }
-
-        let cover = UIView(frame: win.bounds)
-        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        cover.backgroundColor = .clear
-        controller.view.frame = cover.bounds
-        controller.view.autoresizingMask = cover.autoresizingMask
-
-        win.addSubview(cover)
-        cover.addSubview(controller.view)
-        cover.layoutIfNeeded()
-        (controller as? MuseOverlayAnimated)?.animateIn()
-        controller.beginAppearanceTransition(true, animated: false)
-        controller.endAppearanceTransition()
-
-        self.host = win
-        self.cover = cover
-        self.controller = controller
-        museLog("overlay present bounds=\(win.bounds)")
+        let host = MuseDialogHostController(content: controller)
+        self.presenter = presenter
+        self.hostController = host
+        presenter.present(host, animated: false) { [weak self] in
+            museLog("overlay present controller=\(String(describing: self?.hostController))")
+        }
     }
 
     func dismiss() {
-        guard let cover else { return }
-        controller?.beginAppearanceTransition(false, animated: false)
-        controller?.endAppearanceTransition()
-        cover.removeFromSuperview()
-        self.cover = nil
-        self.controller = nil
-        self.host = nil
-        museLog("overlay dismiss")
+        guard let host = hostController else { return }
+        host.dismiss(animated: false) { [weak self] in
+            self?.hostController = nil
+            self?.presenter = nil
+            museLog("overlay dismiss")
+        }
     }
 }
 
 private enum MuseDialog {
+    static func topPresenter(in window: UIWindow?) -> UIViewController? {
+        guard let root = window?.rootViewController
+            ?? UIApplication.shared.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            ?? UIApplication.shared.windows.first?.rootViewController else { return nil }
+        var current = root
+        while let presented = current.presentedViewController, !presented.isBeingDismissed {
+            current = presented
+        }
+        return current
+    }
+
     static func host(from view: UIView) -> UIViewController? {
         var responder: UIResponder? = view
         while let current = responder {
