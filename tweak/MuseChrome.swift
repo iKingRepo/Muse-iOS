@@ -541,47 +541,36 @@ final class MuseSidebarView: UIView, UITextFieldDelegate {
     }
 
     private func presentAccountMenu(for account: MuseAccount) {
-        guard let host = hostController else { return }
-        let sheet = UIAlertController(title: account.displayName, message: nil, preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "编辑资料", style: .default) { [weak self] _ in
-            self?.onEdit?(account.id)
-        })
-        sheet.addAction(UIAlertAction(title: "调整位置", style: .default) { [weak self] _ in
-            self?.presentReorderMenu(for: account)
-        })
-        sheet.addAction(UIAlertAction(title: "删除", style: .destructive) { [weak self] _ in
-            self?.onDelete?(account.id)
-        })
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
-        if let popover = sheet.popoverPresentationController {
-            popover.sourceView = self
-            popover.sourceRect = CGRect(x: panelWidth - 40, y: 120, width: 1, height: 1)
-            popover.permittedArrowDirections = []
-        }
-        host.present(sheet, animated: true)
+        let actions = [
+            MuseSheetAction(title: "编辑资料", subtitle: nil, symbol: "pencil", destructive: false) { [weak self] in
+                self?.onEdit?(account.id)
+            },
+            MuseSheetAction(title: "调整位置", subtitle: nil, symbol: "arrow.up.arrow.down", destructive: false) { [weak self] in
+                self?.presentReorderMenu(for: account)
+            },
+            MuseSheetAction(title: "删除账号", subtitle: "同时清除该账号的隔离数据", symbol: "trash", destructive: true) { [weak self] in
+                self?.onDelete?(account.id)
+            },
+        ]
+        MuseSheetViewController.present(title: account.displayName, actions: actions, from: self)
     }
 
     private func presentReorderMenu(for account: MuseAccount) {
-        guard let host = hostController else { return }
-        let sheet = UIAlertController(title: account.displayName, message: "调整位置", preferredStyle: .actionSheet)
-        let actions: [(String, Int)] = [
-            ("置顶", -100),
-            ("上移", -1),
-            ("下移", 1),
-            ("置底", 100),
+        let actions = [
+            MuseSheetAction(title: "置顶", subtitle: nil, symbol: "arrow.up.to.line", destructive: false) { [weak self] in
+                self?.onMove?(account.id, -100)
+            },
+            MuseSheetAction(title: "上移", subtitle: nil, symbol: "chevron.up", destructive: false) { [weak self] in
+                self?.onMove?(account.id, -1)
+            },
+            MuseSheetAction(title: "下移", subtitle: nil, symbol: "chevron.down", destructive: false) { [weak self] in
+                self?.onMove?(account.id, 1)
+            },
+            MuseSheetAction(title: "置底", subtitle: nil, symbol: "arrow.down.to.line", destructive: false) { [weak self] in
+                self?.onMove?(account.id, 100)
+            },
         ]
-        for (title, direction) in actions {
-            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
-                self?.onMove?(account.id, direction)
-            })
-        }
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
-        if let popover = sheet.popoverPresentationController {
-            popover.sourceView = self
-            popover.sourceRect = CGRect(x: panelWidth / 2, y: bounds.midY, width: 1, height: 1)
-            popover.permittedArrowDirections = []
-        }
-        host.present(sheet, animated: true)
+        MuseSheetViewController.present(title: account.displayName, actions: actions, from: self)
     }
 
     override func layoutSubviews() {
