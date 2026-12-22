@@ -30,8 +30,14 @@ final class MuseDialogHostController: UIViewController {
         content.didMove(toParent: self)
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        content.view.frame = view.bounds
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        museLog("host appeared view=\(view.bounds) content=\(content.view.frame)")
         (content as? MuseOverlayAnimated)?.animateIn()
     }
 }
@@ -50,8 +56,10 @@ final class MuseOverlay {
         let host = MuseDialogHostController(content: controller)
         self.presenter = presenter
         self.hostController = host
+        let window = presenter.view.window
+        museLog("overlay present presenter=\(type(of: presenter)) level=\(window?.windowLevel.rawValue ?? -1) key=\(window?.isKeyWindow ?? false) bounds=\(window?.bounds ?? .zero)")
         presenter.present(host, animated: false) { [weak self] in
-            museLog("overlay present controller=\(String(describing: self?.hostController))")
+            museLog("overlay presented host=\(String(describing: self?.hostController))")
         }
     }
 
@@ -229,9 +237,12 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
         guard !didAnimateIn else { return }
         didAnimateIn = true
         view.layoutIfNeeded()
+        museLog("sheet animate view=\(view.bounds) panel=\(panel.frame) transform=\(panel.transform) dim=\(dim.alpha)")
         UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2) {
             self.panel.transform = .identity
             self.dim.alpha = 1
+        } completion: { _ in
+            museLog("sheet shown panel=\(self.panel.frame) alpha=\(self.dim.alpha) hidden=\(self.panel.isHidden)")
         }
     }
 
@@ -292,6 +303,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
     }
 
     @objc private func rowTapped(_ sender: UIControl) {
+        museLog("sheet row tapped")
         let rows = stack.arrangedSubviews.compactMap { $0 as? UIControl }
         guard let index = rows.firstIndex(of: sender), index < actions.count else { return }
         let action = actions[index]
@@ -305,6 +317,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
     }
 
     @objc private func closeTapped() {
+        museLog("sheet close tapped")
         UIView.animate(withDuration: 0.18, animations: {
             self.panel.transform = CGAffineTransform(translationX: 0, y: 420)
             self.dim.alpha = 0
