@@ -63,12 +63,16 @@ final class MuseOverlay {
         }
     }
 
-    func dismiss() {
-        guard let host = hostController else { return }
+    func dismiss(completion: (() -> Void)? = nil) {
+        guard let host = hostController else {
+            completion?()
+            return
+        }
         host.dismiss(animated: false) { [weak self] in
             self?.hostController = nil
             self?.presenter = nil
             museLog("overlay dismiss")
+            completion?()
         }
     }
 }
@@ -313,8 +317,9 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
             self.panel.transform = CGAffineTransform(translationX: 0, y: 420)
             self.dim.alpha = 0
         }) { _ in
-            MuseOverlay.shared.dismiss()
-            action.handler()
+            MuseOverlay.shared.dismiss {
+                action.handler()
+            }
         }
     }
 
@@ -473,8 +478,9 @@ final class MuseConfirmViewController: UIViewController {
     }
 
     @objc private func confirmTapped() {
-        MuseOverlay.shared.dismiss()
-        onConfirm?()
+        MuseOverlay.shared.dismiss {
+            self.onConfirm?()
+        }
     }
 
     @objc private func cancelTapped() {
@@ -635,8 +641,9 @@ final class MuseFormViewController: UIViewController {
 
     @objc private func saveTapped() {
         let values = textFields.map { $0.text ?? "" }
-        MuseOverlay.shared.dismiss()
-        onSave(values)
+        MuseOverlay.shared.dismiss {
+            self.onSave(values)
+        }
     }
 
     @objc private func cancelTapped() {
