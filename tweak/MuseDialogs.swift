@@ -352,7 +352,7 @@ final class MuseSheetViewController: UIViewController, MuseOverlayAnimated {
     }
 }
 
-final class MuseConfirmViewController: UIViewController {
+final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
     private let dim = UIControl()
     private let card = UIView()
     private let iconWrap = UIView()
@@ -367,6 +367,7 @@ final class MuseConfirmViewController: UIViewController {
     private let destructive: Bool
     private let singleButton: Bool
     private let onConfirm: (() -> Void)?
+    private var didAnimateIn = false
 
     static func present(
         title: String,
@@ -496,20 +497,47 @@ final class MuseConfirmViewController: UIViewController {
             cancelButton.widthAnchor.constraint(equalTo: confirmButton.widthAnchor),
             messageLabel.bottomAnchor.constraint(lessThanOrEqualTo: confirmButton.topAnchor, constant: -16),
         ])
+        dim.alpha = 0
+        card.transform = CGAffineTransform(
+            translationX: -MuseDialogMetrics.width(for: view) - 20,
+            y: 0
+        )
+    }
+
+    func animateIn() {
+        guard !didAnimateIn else { return }
+        didAnimateIn = true
+        view.layoutIfNeeded()
+        UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2) {
+            self.card.transform = .identity
+            self.dim.alpha = 1
+        }
+    }
+
+    private func dismissAnimated(completion: (() -> Void)? = nil) {
+        UIView.animate(withDuration: 0.18, animations: {
+            self.card.transform = CGAffineTransform(
+                translationX: -MuseDialogMetrics.width(for: self.view) - 20,
+                y: 0
+            )
+            self.dim.alpha = 0
+        }) { _ in
+            MuseOverlay.shared.dismiss(completion: completion)
+        }
     }
 
     @objc private func confirmTapped() {
-        MuseOverlay.shared.dismiss {
+        dismissAnimated {
             self.onConfirm?()
         }
     }
 
     @objc private func cancelTapped() {
-        MuseOverlay.shared.dismiss()
+        dismissAnimated()
     }
 }
 
-final class MuseFormViewController: UIViewController {
+final class MuseFormViewController: UIViewController, MuseOverlayAnimated {
     private let dim = UIControl()
     private let panel = UIView()
     private let titleLabel = UILabel()
@@ -520,6 +548,7 @@ final class MuseFormViewController: UIViewController {
     private let fields: [(String, String)]
     private let onSave: ([String]) -> Void
     private var textFields: [UITextField] = []
+    private var didAnimateIn = false
 
     static func present(title: String, fields: [(String, String)], from view: UIView, onSave: @escaping ([String]) -> Void) {
         MuseDialog.present(MuseFormViewController(title: title, fields: fields, onSave: onSave), from: view)
@@ -648,6 +677,33 @@ final class MuseFormViewController: UIViewController {
             cancelButton.widthAnchor.constraint(equalTo: saveButton.widthAnchor),
             fieldsStack.bottomAnchor.constraint(equalTo: saveButton.topAnchor, constant: -16),
         ])
+        dim.alpha = 0
+        panel.transform = CGAffineTransform(
+            translationX: -MuseDialogMetrics.width(for: view) - 20,
+            y: 0
+        )
+    }
+
+    func animateIn() {
+        guard !didAnimateIn else { return }
+        didAnimateIn = true
+        view.layoutIfNeeded()
+        UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2) {
+            self.panel.transform = .identity
+            self.dim.alpha = 1
+        }
+    }
+
+    private func dismissAnimated(completion: (() -> Void)? = nil) {
+        UIView.animate(withDuration: 0.18, animations: {
+            self.panel.transform = CGAffineTransform(
+                translationX: -MuseDialogMetrics.width(for: self.view) - 20,
+                y: 0
+            )
+            self.dim.alpha = 0
+        }) { _ in
+            MuseOverlay.shared.dismiss(completion: completion)
+        }
     }
 
     @objc private func keyboardWillChange(_ notification: Notification) {
@@ -664,13 +720,13 @@ final class MuseFormViewController: UIViewController {
 
     @objc private func saveTapped() {
         let values = textFields.map { $0.text ?? "" }
-        MuseOverlay.shared.dismiss {
+        dismissAnimated {
             self.onSave(values)
         }
     }
 
     @objc private func cancelTapped() {
-        MuseOverlay.shared.dismiss()
+        dismissAnimated()
     }
 }
 
