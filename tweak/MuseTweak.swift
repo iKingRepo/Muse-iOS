@@ -1143,9 +1143,14 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     private func showSettings() {
         closeSidebar(animated: false)
         let controller = MuseSettingsViewController {
-            MuseOverlay.shared.dismiss()
+            MuseOverlay.shared.dismiss(animated: true)
         }
-        MuseDialog.present(controller, from: view)
+        MuseDialog.present(
+            controller,
+            from: view,
+            animated: true,
+            transition: .coverVertical
+        )
     }
 
     private func addAccount() {

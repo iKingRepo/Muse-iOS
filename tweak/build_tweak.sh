@@ -51,6 +51,7 @@ xcrun --sdk iphoneos swiftc \
   "$ROOT/tweak/MuseChrome.swift" \
   "$ROOT/tweak/MuseBackup.swift" \
   "$ROOT/tweak/MuseSettings.swift" \
+  "$ROOT/tweak/MuseHaptics.swift" \
   "$ROOT/tweak/MuseDialogs.swift" \
   "$ROOT/tweak/MuseIconData.swift" \
   "$ROOT/tweak/MuseLoadingData.swift" \

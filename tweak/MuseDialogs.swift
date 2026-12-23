@@ -18,11 +18,11 @@ struct MuseSheetAction {
 final class MuseDialogHostController: UIViewController {
     private let content: UIViewController
 
-    init(content: UIViewController) {
+    init(content: UIViewController, transition: UIModalTransitionStyle) {
         self.content = content
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
-        modalTransitionStyle = .crossDissolve
+        modalTransitionStyle = transition
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -54,31 +54,36 @@ final class MuseOverlay {
     private weak var presenter: UIViewController?
     private weak var hostController: MuseDialogHostController?
 
-    func present(_ controller: UIViewController, in preferredWindow: UIWindow?) {
+    func present(
+        _ controller: UIViewController,
+        in preferredWindow: UIWindow?,
+        animated: Bool = false,
+        transition: UIModalTransitionStyle = .crossDissolve
+    ) {
         guard hostController == nil else { return }
         guard let presenter = MuseDialog.topPresenter(in: preferredWindow) else {
             museLog("overlay no presenter")
             return
         }
-        let host = MuseDialogHostController(content: controller)
+        let host = MuseDialogHostController(content: controller, transition: transition)
         self.presenter = presenter
         self.hostController = host
         let window = presenter.view.window
-        museLog("overlay present presenter=\(type(of: presenter)) level=\(window?.windowLevel.rawValue ?? -1) key=\(window?.isKeyWindow ?? false) bounds=\(window?.bounds ?? .zero)")
-        presenter.present(host, animated: false) { [weak self] in
+        museLog("overlay present presenter=\(type(of: presenter)) level=\(window?.windowLevel.rawValue ?? -1) key=\(window?.isKeyWindow ?? false) bounds=\(window?.bounds ?? .zero) animated=\(animated) transition=\(transition.rawValue)")
+        presenter.present(host, animated: animated) { [weak self] in
             museLog("overlay presented host=\(String(describing: self?.hostController))")
         }
     }
 
-    func dismiss(completion: (() -> Void)? = nil) {
+    func dismiss(animated: Bool = false, completion: (() -> Void)? = nil) {
         guard let host = hostController else {
             completion?()
             return
         }
-        host.dismiss(animated: false) { [weak self] in
+        host.dismiss(animated: animated) { [weak self] in
             self?.hostController = nil
             self?.presenter = nil
-            museLog("overlay dismiss")
+            museLog("overlay dismiss animated=\(animated)")
             completion?()
         }
     }
@@ -113,8 +118,19 @@ enum MuseDialog {
         return nil
     }
 
-    static func present(_ controller: UIViewController, from view: UIView, completion: (() -> Void)? = nil) {
-        MuseOverlay.shared.present(controller, in: view.window)
+    static func present(
+        _ controller: UIViewController,
+        from view: UIView,
+        animated: Bool = false,
+        transition: UIModalTransitionStyle = .crossDissolve,
+        completion: (() -> Void)? = nil
+    ) {
+        MuseOverlay.shared.present(
+            controller,
+            in: view.window,
+            animated: animated,
+            transition: transition
+        )
         completion?()
     }
 }

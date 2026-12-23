@@ -155,6 +155,9 @@ final class MuseBackupManager {
         var entries: [MuseBackupEntry] = []
         for source in selected {
             var account = source
+            if !options.includeCookies {
+                account.logged = false
+            }
             if !options.includeProfile {
                 account.onlineName = nil
                 account.avatarDataURL = nil
@@ -187,6 +190,19 @@ final class MuseBackupManager {
         let name = "Muse-备份-\(formatter.string(from: now)).museaccount"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    func exportAsync(accountIDs: Set<String>, options: MuseBackupOptions) async throws -> URL {
+        // Let the SwiftUI spinner render before the SQLite read starts.
+        try await Task.sleep(nanoseconds: 120_000_000)
+        let started = Date()
+        let url = try export(accountIDs: accountIDs, options: options)
+        let elapsed = Date().timeIntervalSince(started)
+        let minimumDisplay: TimeInterval = 0.25
+        if elapsed < minimumDisplay {
+            try? await Task.sleep(nanoseconds: UInt64((minimumDisplay - elapsed) * 1_000_000_000))
+        }
         return url
     }
 
@@ -271,7 +287,11 @@ final class MuseBackupManager {
                     result.skipped += 1
                     continue
                 }
-                let isNew = MuseAccountStore.shared.upsert(entry.account)
+                var account = entry.account
+                if !staged.document.options.includeCookies {
+                    account.logged = false
+                }
+                let isNew = MuseAccountStore.shared.upsert(account)
                 if isNew { result.added += 1 } else { result.updated += 1 }
                 if staged.document.options.includeCookies, !entry.cookies.isEmpty {
                     cookieEntries.append((entry.account.id, entry.cookies))
@@ -457,6 +477,7 @@ struct MuseBackupView: View {
     @State private var pendingBackup: MusePendingBackup?
     @State private var shareItem: MuseShareItem?
     @State private var alert: MuseBackupAlert?
+    @State private var isExporting = false
 
     init(onClose: @escaping () -> Void) {
         self.onClose = onClose
@@ -492,7 +513,10 @@ struct MuseBackupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button(action: onClose) {
+                    Button {
+                        MuseHaptics.tap()
+                        onClose()
+                    } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
                     }
@@ -581,10 +605,10 @@ struct MuseBackupView: View {
             Spacer()
             Button("全选") { selected = Set(accounts.map { $0.id }) }
                 .font(.system(size: 11, weight: .semibold))
-                .buttonStyle(BorderlessButtonStyle())
+                .buttonStyle(MusePressButtonStyle())
             Button("取消全选") { selected.removeAll() }
                 .font(.system(size: 11, weight: .semibold))
-                .buttonStyle(BorderlessButtonStyle())
+                .buttonStyle(MusePressButtonStyle())
         }
     }
 
@@ -645,7 +669,7 @@ struct MuseBackupView: View {
                     .stroke(Color(on ? MuseTheme.cardActiveBorder : MuseTheme.cardBorder), lineWidth: on ? 1.5 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MusePressRowStyle())
     }
 
     @ViewBuilder
@@ -683,8 +707,8 @@ struct MuseBackupView: View {
                 )
                 Divider().background(Color(MuseTheme.line))
                 optionRow(
-                    title: "昵称与头像",
-                    subtitle: "包含在线昵称和同步头像",
+                    title: "在线昵称与头像",
+                    subtitle: "包含网页同步的昵称和头像",
                     icon: "person.crop.circle",
                     value: $includeProfile
                 )
@@ -704,6 +728,11 @@ struct MuseBackupView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(Color(MuseTheme.cardBorder), lineWidth: 1)
             )
+            Text("账号名称、头像字符、标签始终会导出；只有「登录状态」会写入 Cookie。")
+                .font(.system(size: 10))
+                .foregroundColor(Color(MuseTheme.textDim))
+                .padding(.leading, 3)
+                .padding(.top, 1)
         }
     }
 
@@ -730,6 +759,9 @@ struct MuseBackupView: View {
             Toggle("", isOn: value)
                 .labelsHidden()
                 .toggleStyle(SwitchToggleStyle())
+                .onChange(of: value.wrappedValue) { _ in
+                    MuseHaptics.tap()
+                }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -772,23 +804,33 @@ struct MuseBackupView: View {
                                 .stroke(Color(MuseTheme.cardBorder), lineWidth: 1)
                         )
                 }
+                .buttonStyle(MusePressButtonStyle())
                 .foregroundColor(Color(MuseTheme.textPrimary))
+                .disabled(isExporting)
+                .opacity(isExporting ? 0.45 : 1)
 
                 Button {
                     exportSelected()
                 } label: {
-                    Text("导出 \(selected.count) 个账号")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .fill(Color(MuseTheme.blue))
-                        )
-                        .foregroundColor(.white)
+                    HStack(spacing: 7) {
+                        if isExporting {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        }
+                        Text(isExporting ? "正在导出…" : "导出 \(selected.count) 个账号")
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(Color(MuseTheme.blue))
+                    )
+                    .foregroundColor(.white)
                 }
-                .disabled(selected.isEmpty)
-                .opacity(selected.isEmpty ? 0.45 : 1)
+                .buttonStyle(MusePressButtonStyle())
+                .disabled(selected.isEmpty || isExporting)
+                .opacity(selected.isEmpty || isExporting ? 0.45 : 1)
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
@@ -798,16 +840,32 @@ struct MuseBackupView: View {
     }
 
     private func exportSelected() {
+        guard !isExporting else { return }
+        isExporting = true
+        let ids = selected
         let options = MuseBackupOptions(
             includeCookies: includeCookies,
             includeProfile: includeProfile,
             includeQuota: includeQuota
         )
-        do {
-            let url = try MuseBackupManager.shared.export(accountIDs: selected, options: options)
-            shareItem = MuseShareItem(url: url)
-        } catch {
-            alert = MuseBackupAlert(title: "导出失败", message: error.localizedDescription)
+        Task {
+            do {
+                let url = try await MuseBackupManager.shared.exportAsync(
+                    accountIDs: ids,
+                    options: options
+                )
+                await MainActor.run {
+                    isExporting = false
+                    shareItem = MuseShareItem(url: url)
+                    MuseHaptics.success()
+                }
+            } catch {
+                await MainActor.run {
+                    isExporting = false
+                    MuseHaptics.error()
+                    alert = MuseBackupAlert(title: "导出失败", message: error.localizedDescription)
+                }
+            }
         }
     }
 
@@ -875,7 +933,12 @@ struct MuseBackupImportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("取消", action: onCancel)
+                    Button {
+                        MuseHaptics.tap()
+                        onCancel()
+                    } label: {
+                        Text(importedResult == nil ? "取消" : "关闭")
+                    }
                 }
             }
         }
@@ -916,10 +979,10 @@ struct MuseBackupImportView: View {
             Spacer()
             Button("全选") { selected = Set(document.accounts.map { $0.account.id }) }
                 .font(.system(size: 10, weight: .semibold))
-                .buttonStyle(BorderlessButtonStyle())
+                .buttonStyle(MusePressButtonStyle())
             Button("取消全选") { selected.removeAll() }
                 .font(.system(size: 10, weight: .semibold))
-                .buttonStyle(BorderlessButtonStyle())
+                .buttonStyle(MusePressButtonStyle())
         }
     }
 
@@ -955,7 +1018,7 @@ struct MuseBackupImportView: View {
                     .background(RoundedRectangle(cornerRadius: 13).fill(Color(on ? MuseTheme.cardActive : MuseTheme.cardBackground)))
                     .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color(on ? MuseTheme.cardActiveBorder : MuseTheme.cardBorder), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MusePressRowStyle())
             }
         }
     }
@@ -977,7 +1040,7 @@ struct MuseBackupImportView: View {
                     Spacer()
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MusePressRowStyle())
             Button {
                 conflict = .skip
             } label: {
@@ -990,7 +1053,7 @@ struct MuseBackupImportView: View {
                     Spacer()
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MusePressRowStyle())
         }
         .padding(.top, 2)
     }
@@ -1043,6 +1106,7 @@ struct MuseBackupImportView: View {
                     .frame(height: 45)
                     .background(RoundedRectangle(cornerRadius: 13).fill(Color(MuseTheme.cardBackground)))
                     .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color(MuseTheme.cardBorder), lineWidth: 1))
+                    .buttonStyle(MusePressButtonStyle())
                 Button {
                     if let result = importedResult {
                         onImported(result)
@@ -1057,6 +1121,7 @@ struct MuseBackupImportView: View {
                         .frame(height: 45)
                         .background(RoundedRectangle(cornerRadius: 13).fill(importedResult == nil ? Color(MuseTheme.textPrimary) : Color(MuseTheme.greenText)))
                 }
+                .buttonStyle(MusePressButtonStyle())
                 .disabled(importedResult == nil && selected.isEmpty)
                 .opacity(importedResult == nil && selected.isEmpty ? 0.45 : 1)
             }
