@@ -84,7 +84,7 @@ final class MuseOverlay {
     }
 }
 
-private enum MuseDialog {
+enum MuseDialog {
     static func topPresenter(in window: UIWindow?) -> UIViewController? {
         guard let root = window?.rootViewController
             ?? UIApplication.shared.windows.first(where: { $0.isKeyWindow })?.rootViewController
