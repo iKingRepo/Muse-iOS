@@ -870,6 +870,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         }
         sidebar.onSelectAccount = { [weak self] id in self?.switchToAccount(id) }
         sidebar.onAdd = { [weak self] in self?.addAccount() }
+        sidebar.onSettings = { [weak self] in self?.showBackupSettings() }
         sidebar.onEdit = { [weak self] id in self?.editAccount(id) }
         sidebar.onDelete = { [weak self] id in self?.deleteAccount(id) }
         sidebar.onMove = { [weak self] id, direction in self?.moveAccount(id, direction: direction) }
@@ -1137,6 +1138,14 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         }
         _ = MuseWeb.shared.showAccount(account, in: geckoView)
         museLog("account switch id=\(id) name=\(account.name)")
+    }
+
+    private func showBackupSettings() {
+        closeSidebar(animated: false)
+        let controller = MuseBackupViewController {
+            MuseOverlay.shared.dismiss()
+        }
+        MuseDialog.present(controller, from: view)
     }
 
     private func addAccount() {
