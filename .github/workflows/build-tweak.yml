@@ -132,7 +132,7 @@ jobs:
       - name: Package three MuseFloating debs
         run: |
           set -euo pipefail
-          python3 packaging/build_deb.py "$RUNNER_TEMP/tweak-out" "$RUNNER_TEMP/debs" "0.1.5-e2f667dc"
+          python3 packaging/build_deb.py "$RUNNER_TEMP/tweak-out" "$RUNNER_TEMP/debs" "0.1.6-e2f667dc"
           ls -lh "$RUNNER_TEMP/debs"
           shasum -a 256 "$RUNNER_TEMP/debs"/*.deb
 
