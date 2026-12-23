@@ -1,0 +1,51 @@
+#!/bin/sh
+set -e
+
+PREFIX="@PREFIX@"
+SRC="$PREFIX/usr/lib/muse-plugin-gecko"
+STAMP="$(date +%Y%m%d%H%M%S)"
+
+if [ -d "$PREFIX/Library/MobileSubstrate/DynamicLibraries" ] && \
+   [ ! -e "$PREFIX/Library/MobileSubstrate/DynamicLibraries/MuseFloating.dylib" ]; then
+    ln -s "$PREFIX/usr/lib/TweakInject/MuseFloating.dylib" \
+          "$PREFIX/Library/MobileSubstrate/DynamicLibraries/MuseFloating.dylib" 2>/dev/null || true
+    ln -s "$PREFIX/usr/lib/TweakInject/MuseFloating.plist" \
+          "$PREFIX/Library/MobileSubstrate/DynamicLibraries/MuseFloating.plist" 2>/dev/null || true
+fi
+
+APP=""
+for p in /var/containers/Bundle/Application/*/Reynard.app; do
+    if [ -f "$p/Frameworks/GeckoView.framework/Frameworks/chrome/geckoview/content/geckoview.js" ]; then
+        APP="$p"
+        break
+    fi
+done
+
+if [ -z "$APP" ]; then
+    echo "MuseFloating: Reynard.app not found; tweak installed, Gecko patch not applied."
+    exit 0
+fi
+
+GV="$APP/Frameworks/GeckoView.framework/Frameworks/chrome/geckoview/content/geckoview.js"
+AC="$APP/Frameworks/GeckoView.framework/Frameworks/actors"
+
+if [ -f "$GV" ]; then
+    cp -p "$GV" "$GV.bak-muse-$STAMP" 2>/dev/null || true
+    cp "$SRC/geckoview.js" "$GV"
+    chown mobile:mobile "$GV" 2>/dev/null || true
+    chmod 644 "$GV" 2>/dev/null || true
+fi
+
+mkdir -p "$AC"
+for f in MuseProfileParent.sys.mjs MuseProfileChild.sys.mjs; do
+    if [ -f "$AC/$f" ]; then
+        cp -p "$AC/$f" "$AC/$f.bak-muse-$STAMP" 2>/dev/null || true
+    fi
+    cp "$SRC/actors/$f" "$AC/$f"
+    chown mobile:mobile "$AC/$f" 2>/dev/null || true
+    chmod 644 "$AC/$f" 2>/dev/null || true
+done
+
+killall -9 Reynard 2>/dev/null || true
+echo "MuseFloating: patched $APP (backup suffix $STAMP)"
+exit 0
