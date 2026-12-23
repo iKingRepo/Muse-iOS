@@ -40,7 +40,7 @@ xcrun --sdk iphoneos swiftc \
   -O \
   -F "$FW_DIR" \
   "${XCC_INCLUDES[@]}" \
-  -framework GeckoView -framework UIKit -framework Foundation -lsqlite3 \
+  -framework GeckoView -framework UIKit -framework Foundation -framework SwiftUI -framework UniformTypeIdentifiers -lsqlite3 \
   -Xlinker -undefined -Xlinker dynamic_lookup \
   -Xlinker -rpath -Xlinker @executable_path/Frameworks \
   -Xlinker "$BUILD_DIR/MuseBootstrap.o" \
@@ -49,6 +49,7 @@ xcrun --sdk iphoneos swiftc \
   "$ROOT/tweak/MuseLoginProbe.swift" \
   "$ROOT/tweak/MuseAccounts.swift" \
   "$ROOT/tweak/MuseChrome.swift" \
+  "$ROOT/tweak/MuseBackup.swift" \
   "$ROOT/tweak/MuseDialogs.swift" \
   "$ROOT/tweak/MuseIconData.swift" \
   "$ROOT/tweak/MuseLoadingData.swift" \
