@@ -43,6 +43,17 @@ function isSquareLike(w, h) {
 
 const AUTH_PATH_RE = /\/(login|signin|sign-in|auth|oauth|register|signup|onboarding)(\/|$)/i;
 
+function isProbePage(win) {
+  try {
+    const loc = win.location || {};
+    const search = loc.search || "";
+    const hash = loc.hash || "";
+    return /(?:^|[?&])muse_probe=1(?:&|$)/.test(search) || /muse_probe=1/.test(hash);
+  } catch (e) {
+    return false;
+  }
+}
+
 function isAuthPage(win, doc) {
   try {
     const path = (win.location && win.location.pathname) || "";
@@ -448,7 +459,10 @@ function scanNextData(win) {
 function scanDom(win) {
   try {
     const doc = win.document;
-    if (!doc || !doc.body || doc.hidden) {
+    if (!doc || !doc.body) {
+      return null;
+    }
+    if (doc.hidden && !isProbePage(win)) {
       return null;
     }
     const text = doc.body.innerText || "";
@@ -532,11 +546,16 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this.scheduleScan(700);
       return;
     }
+    const probe = isProbePage(win);
     if (isAuthPage(win, doc)) {
-      this.scheduleScan(8000);
+      this.scheduleScan(probe ? 2500 : 8000);
       return;
     }
-    if (doc.hidden || doc.readyState === "loading") {
+    if (doc.readyState === "loading") {
+      this.scheduleScan(2000);
+      return;
+    }
+    if (doc.hidden && !probe) {
       this.scheduleScan(2000);
       return;
     }
@@ -591,7 +610,7 @@ export class MuseProfileChild extends GeckoViewActorChild {
       extraPct: quota && quota.extraPct >= 0 ? quota.extraPct : 0,
     };
     if (!payload.name && !payload.avatar && payload.pct === null && !payload.extra) {
-      this.scheduleScan(4000);
+      this.scheduleScan(probe ? 2500 : 4000);
       return;
     }
 
@@ -614,6 +633,6 @@ export class MuseProfileChild extends GeckoViewActorChild {
       } catch (e) {
       }
     }
-    this.scheduleScan(8000);
+    this.scheduleScan(probe ? 2500 : 8000);
   }
 }
