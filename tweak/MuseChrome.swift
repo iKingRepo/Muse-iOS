@@ -313,6 +313,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     var onRefreshAll: ((@escaping () -> Void) -> Void)?
     var onSelectAccount: ((String) -> Void)?
     var onAdd: (() -> Void)?
+    var onSettings: (() -> Void)?
     var onEdit: ((String) -> Void)?
     var onDelete: ((String) -> Void)?
     var onMove: ((String, Int) -> Void)?
@@ -913,7 +914,7 @@ final class MuseSidebarView: UIView, UITextFieldDelegate, UIScrollViewDelegate {
     @objc private func dimTapped() { onClose?() }
     @objc private func reloadTapped() { onReload?() }
     @objc private func settingsTapped() {
-        museLog("settings placeholder tapped")
+        onSettings?()
     }
     @objc private func addTapped() { onAdd?() }
     @objc private func searchChanged() { rebuildCards() }
