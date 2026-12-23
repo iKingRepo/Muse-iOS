@@ -214,6 +214,110 @@ final class MuseBackupManager {
         return url
     }
 
+    func makeSnapshotDocument() -> MuseBackupDocument? {
+        MuseAccountStore.shared.loadIfNeeded()
+        let all = MuseAccountStore.shared.accounts
+        guard !all.isEmpty else { return nil }
+
+        var db: OpaquePointer?
+        if let path = cookiesPath() {
+            if sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK,
+               let opened = db {
+                sqlite3_busy_timeout(opened, 600)
+            } else {
+                if let db { sqlite3_close(db) }
+                db = nil
+            }
+        }
+        defer { if let db { sqlite3_close(db) } }
+
+        var entries: [MuseBackupEntry] = []
+        for account in all {
+            let cookies = db.map { readCookies(db: $0, accountId: account.id) } ?? []
+            entries.append(MuseBackupEntry(account: account, cookies: cookies))
+        }
+        return MuseBackupDocument(
+            format: "muse-backup",
+            version: 1,
+            createdAt: Date(),
+            options: MuseBackupOptions(includeCookies: true, includeProfile: true, includeQuota: true),
+            accounts: entries
+        )
+    }
+
+    /// 只迁移当前容器不存在的账号，不覆盖已有账号；Cookie 直接写入数据库。
+    func importMigration(
+        _ document: MuseBackupDocument,
+        accountIDs: Set<String>,
+        preferredCurrentId: String?
+    ) throws -> MuseBackupImportResult {
+        let selected = document.accounts.filter { accountIDs.contains($0.account.id) }
+        guard !selected.isEmpty else { throw MuseBackupError.noAccounts }
+
+        let store = MuseAccountStore.shared
+        var result = MuseBackupImportResult()
+        var cookieEntries: [(String, [MuseBackupCookie])] = []
+
+        for entry in selected {
+            if store.account(id: entry.account.id) != nil {
+                result.skipped += 1
+                continue
+            }
+            var account = entry.account
+            if !document.options.includeCookies {
+                account.logged = false
+            }
+            _ = store.upsert(account)
+            result.added += 1
+            if document.options.includeCookies, !entry.cookies.isEmpty {
+                cookieEntries.append((entry.account.id, entry.cookies))
+            }
+        }
+
+        if !cookieEntries.isEmpty, let path = cookiesPath() {
+            do {
+                result.cookieRows = try replaceCookies(path: path, entries: cookieEntries)
+            } catch {
+                museLog("migration cookie write failed \(error.localizedDescription)")
+                stageMigrationCookies(document: document, entries: cookieEntries)
+            }
+        } else if !cookieEntries.isEmpty {
+            stageMigrationCookies(document: document, entries: cookieEntries)
+        }
+
+        if let preferredCurrentId,
+           store.currentId == MuseAccountStore.defaultAccountId,
+           store.account(id: preferredCurrentId) != nil {
+            store.setCurrent(preferredCurrentId)
+        } else if store.account(id: store.currentId) == nil, let first = store.accounts.first {
+            store.setCurrent(first.id)
+        }
+
+        return result
+    }
+
+    private func stageMigrationCookies(
+        document: MuseBackupDocument,
+        entries: [(String, [MuseBackupCookie])]
+    ) {
+        let ids = Set(entries.map { $0.0 })
+        let selected = document.accounts.filter { ids.contains($0.account.id) }
+        guard !selected.isEmpty else { return }
+        let partial = MuseBackupDocument(
+            format: document.format,
+            version: document.version,
+            createdAt: document.createdAt,
+            options: document.options,
+            accounts: selected
+        )
+        let staged = MuseBackupStagedRestore(document: partial, selectedIDs: Array(ids), conflict: .overwrite)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(staged), let pending = pendingRestoreURL else { return }
+        try? data.write(to: pending, options: .atomic)
+        museLog("migration cookies staged for next boot accounts=\(selected.count)")
+    }
+
     func readBackup(from url: URL) throws -> MuseBackupDocument {
         let data = try Data(contentsOf: url)
         let decoder = JSONDecoder()

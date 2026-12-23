@@ -382,7 +382,13 @@ final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
     private let confirmTitle: String
     private let destructive: Bool
     private let singleButton: Bool
+    private let symbolName: String?
+    private let iconTint: UIColor?
+    private let iconBackground: UIColor?
+    private let cancelTitle: String
+    private let confirmColor: UIColor?
     private let onConfirm: (() -> Void)?
+    private let onCancel: (() -> Void)?
     private var didAnimateIn = false
 
     static func present(
@@ -391,23 +397,51 @@ final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
         confirmTitle: String,
         destructive: Bool,
         singleButton: Bool = false,
+        symbol: String? = nil,
+        iconTint: UIColor? = nil,
+        iconBackground: UIColor? = nil,
+        cancelTitle: String = "取消",
+        confirmColor: UIColor? = nil,
         from view: UIView,
-        onConfirm: (() -> Void)? = nil
+        onConfirm: (() -> Void)? = nil,
+        onCancel: (() -> Void)? = nil
     ) {
         let controller = MuseConfirmViewController(
             title: title, message: message, confirmTitle: confirmTitle,
-            destructive: destructive, singleButton: singleButton, onConfirm: onConfirm
+            destructive: destructive, singleButton: singleButton,
+            symbol: symbol, iconTint: iconTint, iconBackground: iconBackground,
+            cancelTitle: cancelTitle, confirmColor: confirmColor,
+            onConfirm: onConfirm, onCancel: onCancel
         )
         MuseDialog.present(controller, from: view)
     }
 
-    init(title: String, message: String, confirmTitle: String, destructive: Bool, singleButton: Bool = false, onConfirm: (() -> Void)?) {
+    init(
+        title: String,
+        message: String,
+        confirmTitle: String,
+        destructive: Bool,
+        singleButton: Bool = false,
+        symbol: String? = nil,
+        iconTint: UIColor? = nil,
+        iconBackground: UIColor? = nil,
+        cancelTitle: String = "取消",
+        confirmColor: UIColor? = nil,
+        onConfirm: (() -> Void)?,
+        onCancel: (() -> Void)? = nil
+    ) {
         self.titleText = title
         self.messageText = message
         self.confirmTitle = confirmTitle
         self.destructive = destructive
         self.singleButton = singleButton
+        self.symbolName = symbol
+        self.iconTint = iconTint
+        self.iconBackground = iconBackground
+        self.cancelTitle = cancelTitle
+        self.confirmColor = confirmColor
         self.onConfirm = onConfirm
+        self.onCancel = onCancel
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -431,13 +465,14 @@ final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
         view.addSubview(card)
         card.translatesAutoresizingMaskIntoConstraints = false
 
-        iconWrap.backgroundColor = destructive ? MuseTheme.redPill : MuseTheme.bluePill
+        iconWrap.backgroundColor = iconBackground ?? (destructive ? MuseTheme.redPill : MuseTheme.bluePill)
         iconWrap.layer.cornerRadius = 22
         card.addSubview(iconWrap)
         iconWrap.translatesAutoresizingMaskIntoConstraints = false
 
-        iconView.image = UIImage(systemName: destructive ? "trash" : "exclamationmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
-        iconView.tintColor = destructive ? MuseTheme.redText : MuseTheme.blueText
+        let defaultSymbol = destructive ? "trash" : "exclamationmark"
+        iconView.image = UIImage(systemName: symbolName ?? defaultSymbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        iconView.tintColor = iconTint ?? (destructive ? MuseTheme.redText : MuseTheme.blueText)
         iconWrap.addSubview(iconView)
         iconView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -460,14 +495,14 @@ final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
         confirmButton.setTitle(confirmTitle, for: .normal)
         confirmButton.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .semibold)
         confirmButton.setTitleColor(.white, for: .normal)
-        confirmButton.backgroundColor = destructive ? MuseTheme.red : MuseTheme.blue
+        confirmButton.backgroundColor = confirmColor ?? (destructive ? MuseTheme.red : MuseTheme.blue)
         confirmButton.layer.cornerRadius = 13
         confirmButton.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
         MusePressFeedback.attach(to: confirmButton)
         card.addSubview(confirmButton)
         confirmButton.translatesAutoresizingMaskIntoConstraints = false
 
-        cancelButton.setTitle("取消", for: .normal)
+        cancelButton.setTitle(cancelTitle, for: .normal)
         cancelButton.titleLabel?.font = .systemFont(ofSize: 14.5, weight: .semibold)
         cancelButton.setTitleColor(MuseTheme.textPrimary, for: .normal)
         cancelButton.backgroundColor = MuseTheme.sidebarFill
@@ -549,7 +584,9 @@ final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
     }
 
     @objc private func cancelTapped() {
-        dismissAnimated()
+        dismissAnimated {
+            self.onCancel?()
+        }
     }
 }
 

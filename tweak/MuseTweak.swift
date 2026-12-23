@@ -922,6 +922,12 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
         MuseWeb.shared.onPageSettled = { accountId in
             MusePreloader.shared.accountSettled(accountId)
         }
+        MuseMigrationCoordinator.shared.run(from: view) { [weak self] migrated in
+            self?.attachInitialPage(migrated: migrated)
+        }
+    }
+
+    private func attachInitialPage(migrated: Bool) {
         let account = MuseAccountStore.shared.current
         if !MuseWeb.shared.hasSession(for: account.id) {
             setLoading(true)
@@ -934,6 +940,14 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
             currentId: account.id,
             in: geckoView
         )
+        if migrated {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                guard let self else { return }
+                MuseWeb.shared.reload()
+                self.refreshChrome()
+                museLog("migration auto reload")
+            }
+        }
     }
 
     func refreshChrome() {
@@ -1024,6 +1038,7 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleAppBackground() {
+        MuseMigrationStore.shared.captureIfNeeded()
         MusePreloader.shared.cancel()
     }
 
@@ -1746,6 +1761,7 @@ final class MuseRuntime: NSObject {
 
     func start() {
         MuseBackupManager.shared.applyPendingRestoreIfNeeded()
+        MuseMigrationStore.shared.captureIfNeeded()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleDidBecomeActive),
@@ -1792,6 +1808,9 @@ final class MuseRuntime: NSObject {
         ballVC = floatingVC
 
         museLog("tweak started")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            MuseMigrationStore.shared.captureIfNeeded()
+        }
         let mode = MuseConfig.launchMode
         if mode == kLaunchModeMuse || (mode == kLaunchModeLast && MuseConfig.wasInMuse) {
             showMuse()

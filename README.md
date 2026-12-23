@@ -1,3 +1,23 @@
+<p align="center">
+  <img width="120" height="120" src="docs/muse-icon.png" alt="Muse Floating icon" />
+</p>
+
+# Muse Floating（Muse 多账号隔离插件）
+
+这是基于 **Reynard Browser** 的越狱插件，为 Muse 网站提供**多账号隔离**和悬浮球侧栏：
+
+- 每个账号使用独立的 Gecko `sessionContextId`，Cookie、localStorage、缓存互不串号；
+- 悬浮球一键打开账号侧栏，支持账号切换、备注、头像和标签；
+- 支持账号备份/恢复、登录状态探测和额度显示；
+- 浏览器更新后，插件会检测 `geckoview.js` 与 actors 补丁是否仍然生效，并提示重新安装。
+
+**使用的浏览器：** [Reynard Browser](https://github.com/minh-ton/reynard-browser)（Gecko 内核，iOS）。
+本仓库是在其 iOS 客户端基础上加入 Muse 插件相关源码和补丁，浏览器上游版权与许可仍归原作者所有。
+
+---
+
+## 上游 Reynard Browser 说明
+
 <img width="100" height="100" src="https://github.com/user-attachments/assets/1c42dda2-b778-4342-9f94-8f852c3ad652" />
 
 # Reynard Browser
