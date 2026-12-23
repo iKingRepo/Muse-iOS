@@ -461,7 +461,8 @@ export class MuseProfileChild extends GeckoViewActorChild {
   handleEvent(event) {
     if (event.type === "pageshow" || event.type === "DOMContentLoaded") {
       try {
-        installQuotaHook(this.contentWindow);
+        // A1 isolation test: second installQuotaHook entry disabled.
+        // installQuotaHook(this.contentWindow);
       } catch (e) {
       }
       this.scheduleScan(500);
@@ -511,7 +512,8 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this.scheduleScan(700);
       return;
     }
-    installQuotaHook(win);
+    // A1 isolation test: fetch hook disabled to rule it out of login failures.
+    // installQuotaHook(win);
 
     let name = "";
     let avatar = "";
@@ -567,7 +569,9 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this._lastJson = json;
       try {
         const encoded = win.btoa(unescape(encodeURIComponent(json)));
-        doc.title = "MUSESYNC:" + encoded;
+        // A1 isolation test: document.title channel disabled (it leaked
+        // MUSESYNC payloads into the app URL/title bar).
+        // doc.title = "MUSESYNC:" + encoded;
       } catch (e) {
       }
     }
