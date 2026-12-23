@@ -23,9 +23,7 @@ final class BrowserUpdates: NSObject {
         let sideloadIPA = docs.appendingPathComponent("Reynard.ipa")
         try? FileManager.default.removeItem(at: sideloadIPA)
         
-        #if !MUSE_APP
         fetchUpdates()
-        #endif
     }
     
     private func fetchUpdates() {

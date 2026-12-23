@@ -3,15 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-    <string>com.ikingrepo.muse.gecko</string>
+    <string>com.minh-ton.Reynard</string>
 	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
     <true/>
 	<key>com.apple.developer.kernel.increased-memory-limit</key>
     <true/>
 	<key>get-task-allow</key>
 	<true/>
-	<key>com.apple.private.memorystatus</key>
-    <true/>
 	<key>platform-application</key>
     <true/>
 	<key>com.apple.private.persona-mgmt</key>

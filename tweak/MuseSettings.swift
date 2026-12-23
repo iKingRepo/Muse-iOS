@@ -1,6 +1,6 @@
 import SwiftUI
 
-let MusePluginVersion = "0.1.12"
+let MusePluginVersion = "0.1.13"
 
 struct MuseSettingsItem: Identifiable {
     let id: String

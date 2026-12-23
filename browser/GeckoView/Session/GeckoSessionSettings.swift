@@ -83,20 +83,14 @@ public struct GeckoSessionSettings: Equatable {
     public let websiteMode: WebsiteModeSetting
     public let pageZoom: PageZoomSetting
     public let language: LanguageSetting
-    public let sessionContextId: String?
-    public let unsafeSessionContextId: String?
     
     public init(
         websiteMode: WebsiteModeSetting,
         pageZoom: PageZoomSetting,
-        language: LanguageSetting,
-        sessionContextId: String? = nil,
-        unsafeSessionContextId: String? = nil
+        language: LanguageSetting
     ) {
         self.websiteMode = websiteMode
         self.pageZoom = pageZoom
         self.language = language
-        self.sessionContextId = sessionContextId
-        self.unsafeSessionContextId = unsafeSessionContextId
     }
 }

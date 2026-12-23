@@ -25,29 +25,18 @@ final class SessionSettingsManager {
     
     func settings(for url: String?, tabID: UUID?) -> GeckoSessionSettings {
         let languageSetting = language.setting()
-        #if MUSE_APP
-        let sessionContextId: String? = "gvctx6d75736531"
-        let unsafeSessionContextId: String? = "muse1"
-        #else
-        let sessionContextId: String? = nil
-        let unsafeSessionContextId: String? = nil
-        #endif
         guard let url else {
             return GeckoSessionSettings(
                 websiteMode: .mobile,
                 pageZoom: .default,
-                language: languageSetting,
-                sessionContextId: sessionContextId,
-                unsafeSessionContextId: unsafeSessionContextId
+                language: languageSetting
             )
         }
         
         return GeckoSessionSettings(
             websiteMode: websiteMode.setting(for: url, tabID: tabID),
             pageZoom: pageZoom.setting(for: url),
-            language: languageSetting,
-            sessionContextId: sessionContextId,
-            unsafeSessionContextId: unsafeSessionContextId
+            language: languageSetting
         )
     }
     

@@ -491,9 +491,7 @@ final class MuseWeb {
         let settings = GeckoSessionSettings(
             websiteMode: MuseUserAgent.websiteMode(),
             pageZoom: PageZoomSetting(level: MuseConfig.pageZoomLevel),
-            language: LanguageSetting(codes: ["zh-CN", "zh", "en"]),
-            sessionContextId: context.safe,
-            unsafeSessionContextId: context.raw
+            language: LanguageSetting(codes: ["zh-CN", "zh", "en"])
         )
         let session = GeckoSession(settings: settings)
         let navDelegate = MuseNavigationDelegate()
@@ -628,9 +626,7 @@ final class MuseWeb {
         let settings = GeckoSessionSettings(
             websiteMode: websiteMode,
             pageZoom: PageZoomSetting(level: MuseConfig.pageZoomLevel),
-            language: LanguageSetting(codes: ["zh-CN", "zh", "en"]),
-            sessionContextId: context.safe,
-            unsafeSessionContextId: context.raw
+            language: LanguageSetting(codes: ["zh-CN", "zh", "en"])
         )
         museLog("ua=\(websiteMode.userAgentOverride ?? "default") account=\(account.id) context=\(context.safe) unsafe=\(context.raw)")
         let newSession = GeckoSession(settings: settings)

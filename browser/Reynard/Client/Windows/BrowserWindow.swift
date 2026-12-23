@@ -16,11 +16,7 @@ final class BrowserWindow {
     }
     
     init(windowScene: UIWindowScene, startup: TabStartup) {
-        #if MUSE_APP
-        rootViewController = BrowserViewController(canHostSidebar: false, startup: startup)
-        #else
         rootViewController = BrowserViewController(startup: startup)
-        #endif
         rootViewController.sessionManager.setApplicationForeground(windowScene.activationState != .background)
         
         let window = InteractionTrackingWindow(windowScene: windowScene)
@@ -59,11 +55,11 @@ final class BrowserWindow {
         rootViewController.screenOrientationController.screenOrientationChanged(to: interfaceOrientation)
     }
     
-    func openExternalURL(_ url: URL) {
+    func openExternalInput(_ input: String) {
         DispatchQueue.main.async { [self] in
             rootViewController.loadViewIfNeeded()
             rootViewController.sidebarCoordinator.loadContentIfNeeded()
-            rootViewController.sidebarCoordinator.openExternalURL(url)
+            rootViewController.sidebarCoordinator.openExternalInput(input)
         }
     }
 }

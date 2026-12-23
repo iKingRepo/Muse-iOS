@@ -79,7 +79,8 @@ jobs:
       - name: Patch Gecko account-context initialization
         run: |
           set -euo pipefail
-          GECKO_JS="$PWD/engine/firefox/obj-aarch64-apple-ios/dist/bin/chrome/geckoview/content/geckoview.js"
+          GECKO_JS="$RUNNER_TEMP/geckoview-0.26.js"
+          cp "$PWD/tweak/geckoview-0.26.js" "$GECKO_JS"
           test -f "$GECKO_JS"
           python3 tweak/patch_geckoview_context.py "$GECKO_JS"
           python3 - "$GECKO_JS" <<'PY'
@@ -141,7 +142,7 @@ jobs:
         run: |
           set -euo pipefail
           bash tweak/build_tweak.sh "$GECKOVIEW_FW" "$RUNNER_TEMP/tweak-out"
-          GECKO_JS="$PWD/engine/firefox/obj-aarch64-apple-ios/dist/bin/chrome/geckoview/content/geckoview.js"
+          GECKO_JS="$RUNNER_TEMP/geckoview-0.26.js"
           cp "$GECKO_JS" "$RUNNER_TEMP/tweak-out/geckoview.js"
           shasum -a 256 "$RUNNER_TEMP/tweak-out/MuseFloating.dylib" "$RUNNER_TEMP/tweak-out/geckoview.js"
 
@@ -155,7 +156,7 @@ jobs:
       - name: Package three MuseFloating debs
         run: |
           set -euo pipefail
-          python3 packaging/build_deb.py "$RUNNER_TEMP/tweak-out" "$RUNNER_TEMP/debs" "0.1.12-e2f667dc"
+          python3 packaging/build_deb.py "$RUNNER_TEMP/tweak-out" "$RUNNER_TEMP/debs" "0.1.13-e2f667dc"
           ls -lh "$RUNNER_TEMP/debs"
           shasum -a 256 "$RUNNER_TEMP/debs"/*.deb
 
