@@ -486,7 +486,7 @@ final class MuseWeb {
         museLog("probe start id=\(account.id.prefix(8)) stage=\(stage) url=\(url)")
     }
 
-    private func scheduleProbeTimeout(accountId: String, seconds: TimeInterval = 18) {
+    private func scheduleProbeTimeout(accountId: String, seconds: TimeInterval = 30) {
         probeTimers.removeValue(forKey: accountId)?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.probeBundles[accountId] != nil else { return }
