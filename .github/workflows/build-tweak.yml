@@ -96,7 +96,10 @@ jobs:
           PY
 
       - name: Install ldid and dpkg
-        run: brew install ldid dpkg
+        run: |
+          set -euo pipefail
+          brew unlink openssl@1.1 2>/dev/null || true
+          brew install ldid dpkg
 
       - name: Build GeckoView framework
         run: |
