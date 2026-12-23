@@ -1,6 +1,7 @@
 import Foundation
 import SQLite3
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct MuseBackupOptions: Codable {
@@ -285,7 +286,27 @@ final class MuseBackupManager {
             museLog("pending restore failed \(error.localizedDescription)")
         }
     }
+}
 
+// Called from the dylib constructor before GeckoRuntime.main. This must be
+// synchronous: writing cookies.sqlite after Gecko has opened its cookie
+// service leaves the in-memory jar empty and the next navigation logs out.
+@_cdecl("muse_apply_pending_restore_boot")
+public func museApplyPendingRestoreBoot() {
+    if Thread.isMainThread {
+        MainActor.assumeIsolated {
+            MuseBackupManager.shared.applyPendingRestoreIfNeeded()
+        }
+    } else {
+        DispatchQueue.main.sync {
+            MainActor.assumeIsolated {
+                MuseBackupManager.shared.applyPendingRestoreIfNeeded()
+            }
+        }
+    }
+}
+
+private extension MuseBackupManager {
     // MARK: - Cookies
 
     private func readCookies(db: OpaquePointer, accountId: String) -> [MuseBackupCookie] {
@@ -505,13 +526,9 @@ struct MuseBackupView: View {
             MuseBackupImportView(
                 document: pending.document,
                 onCancel: { pendingBackup = nil },
-                onImported: { result in
+                onImported: { _ in
                     pendingBackup = nil
                     reloadAccounts()
-                    alert = MuseBackupAlert(
-                        title: "导入完成",
-                        message: importedSummary(result)
-                    )
                 }
             )
         }
@@ -819,6 +836,8 @@ struct MuseBackupImportView: View {
     @State private var selected: Set<String>
     @State private var conflict: MuseBackupConflict = .overwrite
     @State private var alert: MuseBackupAlert?
+    @State private var importedResult: MuseBackupImportResult?
+    @State private var successMessage: String?
 
     init(
         document: MuseBackupDocument,
@@ -834,6 +853,9 @@ struct MuseBackupImportView: View {
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
+                if let successMessage {
+                    successBanner(successMessage)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 13) {
                         fileInfo
@@ -987,11 +1009,34 @@ struct MuseBackupImportView: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(MuseTheme.orangePill)))
     }
 
+    private func successBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(Color(MuseTheme.greenText))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("导入成功")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Color(MuseTheme.greenText))
+                Text(message)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Color(MuseTheme.greenText))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 13).fill(Color(MuseTheme.greenPill)))
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color(MuseTheme.greenText).opacity(0.25), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
     private var bottomBar: some View {
         VStack(spacing: 0) {
             Divider().background(Color(MuseTheme.line))
             HStack(spacing: 9) {
-                Button("取消", action: onCancel)
+                Button(importedResult == nil ? "取消" : "关闭", action: onCancel)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color(MuseTheme.textPrimary))
                     .frame(maxWidth: .infinity)
@@ -999,17 +1044,21 @@ struct MuseBackupImportView: View {
                     .background(RoundedRectangle(cornerRadius: 13).fill(Color(MuseTheme.cardBackground)))
                     .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color(MuseTheme.cardBorder), lineWidth: 1))
                 Button {
-                    performImport()
+                    if let result = importedResult {
+                        onImported(result)
+                    } else {
+                        performImport()
+                    }
                 } label: {
-                    Text("导入 \(selected.count) 个账号")
+                    Text(importedResult == nil ? "导入 \(selected.count) 个账号" : "完成")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 45)
-                        .background(RoundedRectangle(cornerRadius: 13).fill(Color(MuseTheme.textPrimary)))
+                        .background(RoundedRectangle(cornerRadius: 13).fill(importedResult == nil ? Color(MuseTheme.textPrimary) : Color(MuseTheme.greenText)))
                 }
-                .disabled(selected.isEmpty)
-                .opacity(selected.isEmpty ? 0.45 : 1)
+                .disabled(importedResult == nil && selected.isEmpty)
+                .opacity(importedResult == nil && selected.isEmpty ? 0.45 : 1)
             }
             .padding(.horizontal, 16)
             .padding(.top, 9)
@@ -1019,14 +1068,25 @@ struct MuseBackupImportView: View {
     }
 
     private func performImport() {
+        if let result = importedResult {
+            onImported(result)
+            return
+        }
         do {
             let result = try MuseBackupManager.shared.importBackup(
                 document,
                 selectedIDs: selected,
                 conflict: conflict
             )
-            onImported(result)
+            importedResult = result
+            successMessage = "已暂存 \(result.added + result.updated) 个账号、\(result.cookieRows) 条 Cookie。请从后台完全退出 App，再重新打开。"
+            let feedback = UINotificationFeedbackGenerator()
+            feedback.prepare()
+            feedback.notificationOccurred(.success)
         } catch {
+            let feedback = UINotificationFeedbackGenerator()
+            feedback.prepare()
+            feedback.notificationOccurred(.error)
             alert = MuseBackupAlert(title: "导入失败", message: error.localizedDescription)
         }
     }
