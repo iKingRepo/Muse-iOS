@@ -98,8 +98,20 @@ jobs:
       - name: Install ldid and dpkg
         run: |
           set -euo pipefail
-          brew unlink openssl@1.1 2>/dev/null || true
-          brew install ldid dpkg
+          # The Intel image ships a stale openssl@1.1 symlink that blocks
+          # Homebrew from linking openssl@3, which ldid needs.
+          rm -f /usr/local/bin/openssl
+          brew install ldid dpkg || true
+          brew link --overwrite openssl@3 || true
+          brew link --overwrite ldid || true
+          brew link --overwrite dpkg || true
+          LDID_BIN="$(brew --prefix ldid)/bin"
+          DPKG_BIN="$(brew --prefix dpkg)/bin"
+          export PATH="$LDID_BIN:$DPKG_BIN:$PATH"
+          echo "$LDID_BIN" >> "$GITHUB_PATH"
+          echo "$DPKG_BIN" >> "$GITHUB_PATH"
+          command -v ldid
+          command -v dpkg-deb
 
       - name: Build GeckoView framework
         run: |
