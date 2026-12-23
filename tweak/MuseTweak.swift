@@ -1744,6 +1744,7 @@ final class MuseRuntime: NSObject {
     private var previousKeyWindow: UIWindow?
 
     func start() {
+        MuseBackupManager.shared.applyPendingRestoreIfNeeded()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleDidBecomeActive),
