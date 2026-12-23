@@ -1,0 +1,9 @@
+Package: com.ikingrepo.musefloating
+Name: Muse Floating
+Version: @VERSION@
+Architecture: @ARCH@
+Description: Muse floating ball, multi-account sidebar and Gecko account context patch. A1 secondary-dialog animation; @LABEL@ build; iOS 14+.
+Maintainer: iKingRepo
+Author: iKingRepo
+Section: Tweaks
+Installed-Size: @SIZE@
