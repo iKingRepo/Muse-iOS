@@ -1,0 +1,45 @@
+#!/bin/sh
+set -e
+
+APP=""
+for p in /var/containers/Bundle/Application/*/Reynard.app; do
+    if [ -f "$p/Frameworks/GeckoView.framework/Frameworks/chrome/geckoview/content/geckoview.js" ]; then
+        APP="$p"
+        break
+    fi
+done
+
+restore_latest() {
+    target="$1"
+    latest=""
+    for f in "$target".bak-muse-*; do
+        [ -f "$f" ] || continue
+        if [ -z "$latest" ] || [ "$f" -nt "$latest" ]; then
+            latest="$f"
+        fi
+    done
+    if [ -n "$latest" ]; then
+        cp -p "$latest" "$target"
+        chown mobile:mobile "$target" 2>/dev/null || true
+        chmod 644 "$target" 2>/dev/null || true
+    fi
+}
+
+if [ -n "$APP" ]; then
+    GV="$APP/Frameworks/GeckoView.framework/Frameworks/chrome/geckoview/content/geckoview.js"
+    restore_latest "$GV"
+    AC="$APP/Frameworks/GeckoView.framework/Frameworks/actors"
+    for f in MuseProfileParent.sys.mjs MuseProfileChild.sys.mjs; do
+        found=0
+        for b in "$AC/$f".bak-muse-*; do
+            [ -f "$b" ] && found=1 && break
+        done
+        if [ "$found" = 1 ]; then
+            restore_latest "$AC/$f"
+        else
+            rm -f "$AC/$f" 2>/dev/null || true
+        fi
+    done
+    killall -9 Reynard 2>/dev/null || true
+fi
+exit 0
