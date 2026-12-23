@@ -508,14 +508,14 @@ final class MuseConfirmViewController: UIViewController, MuseOverlayAnimated {
         guard !didAnimateIn else { return }
         didAnimateIn = true
         view.layoutIfNeeded()
-        UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2) {
+        UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.0) {
             self.card.transform = .identity
             self.dim.alpha = 1
         }
     }
 
     private func dismissAnimated(completion: (() -> Void)? = nil) {
-        UIView.animate(withDuration: 0.18, animations: {
+        UIView.animate(withDuration: 0.20, animations: {
             self.card.transform = CGAffineTransform(
                 translationX: -MuseDialogMetrics.width(for: self.view) - 20,
                 y: 0
@@ -688,14 +688,14 @@ final class MuseFormViewController: UIViewController, MuseOverlayAnimated {
         guard !didAnimateIn else { return }
         didAnimateIn = true
         view.layoutIfNeeded()
-        UIView.animate(withDuration: 0.26, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0.2) {
+        UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.0) {
             self.panel.transform = .identity
             self.dim.alpha = 1
         }
     }
 
     private func dismissAnimated(completion: (() -> Void)? = nil) {
-        UIView.animate(withDuration: 0.18, animations: {
+        UIView.animate(withDuration: 0.20, animations: {
             self.panel.transform = CGAffineTransform(
                 translationX: -MuseDialogMetrics.width(for: self.view) - 20,
                 y: 0
