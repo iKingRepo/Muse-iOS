@@ -7,6 +7,14 @@ on:
         description: Existing gecko-dist cache key to reuse
         required: true
         default: gecko-dist-50611336221-standard
+      runner:
+        description: Runner label (default xcode-27; use macos-15 fallback)
+        required: false
+        default: xcode-27
+      xcode_version:
+        description: Xcode version for setup-xcode
+        required: false
+        default: '27.2'
 
 permissions:
   contents: read
@@ -14,7 +22,7 @@ permissions:
 jobs:
   tweak:
     name: Build MuseFloating.dylib (Swift tweak)
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     defaults:
       run:
         shell: bash
@@ -27,7 +35,7 @@ jobs:
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.2'
+          xcode-version: ${{ inputs.xcode_version || '27.2' }}
 
       - name: Install Rust for iOS
         uses: dtolnay/rust-toolchain@stable
