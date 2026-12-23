@@ -41,6 +41,26 @@ function isSquareLike(w, h) {
   return r <= 1.5;
 }
 
+const AUTH_PATH_RE = /\/(login|signin|sign-in|auth|oauth|register|signup|onboarding)(\/|$)/i;
+
+function isAuthPage(win, doc) {
+  try {
+    const path = (win.location && win.location.pathname) || "";
+    if (AUTH_PATH_RE.test(path)) {
+      return true;
+    }
+    const inputs = doc.querySelectorAll('input[type="password"]');
+    for (const el of inputs) {
+      const rect = el.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        return true;
+      }
+    }
+  } catch (e) {
+  }
+  return false;
+}
+
 function findAvatar(win) {
   const doc = win.document;
   const vw = win.innerWidth || 390;
@@ -512,6 +532,14 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this.scheduleScan(700);
       return;
     }
+    if (isAuthPage(win, doc)) {
+      this.scheduleScan(8000);
+      return;
+    }
+    if (doc.hidden || doc.readyState === "loading") {
+      this.scheduleScan(2000);
+      return;
+    }
     // A1 isolation test: fetch hook disabled to rule it out of login failures.
     // installQuotaHook(win);
 
@@ -520,8 +548,11 @@ export class MuseProfileChild extends GeckoViewActorChild {
     try {
       const el = findAvatar(win);
       if (el) {
-        name = findNameNear(win, el);
-        avatar = avatarDataUrl(win, el);
+        const foundName = findNameNear(win, el);
+        if (foundName) {
+          name = foundName;
+          avatar = avatarDataUrl(win, el);
+        }
       }
     } catch (e) {
     }
@@ -569,9 +600,17 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this._lastJson = json;
       try {
         const encoded = win.btoa(unescape(encodeURIComponent(json)));
-        // A1 isolation test: document.title channel disabled (it leaked
-        // MUSESYNC payloads into the app URL/title bar).
-        // doc.title = "MUSESYNC:" + encoded;
+        const marker = "MUSESYNC:" + encoded;
+        const oldTitle = doc.title || "";
+        doc.title = marker;
+        win.setTimeout(() => {
+          try {
+            if (win.document && win.document.title === marker) {
+              win.document.title = oldTitle;
+            }
+          } catch (e) {
+          }
+        }, 150);
       } catch (e) {
       }
     }
