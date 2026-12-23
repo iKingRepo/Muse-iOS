@@ -219,9 +219,42 @@ final class MuseSessionBundle {
 }
 
 @MainActor
+final class MuseProbeBundle {
+    let accountId: String
+    let session: GeckoSession
+    let navDelegate: MuseNavigationDelegate
+    let contentDelegate: MuseContentDelegate
+    let progressDelegate: MuseProgressDelegate
+    let permissionDelegate: MusePermissionDelegate
+
+    init(
+        accountId: String,
+        session: GeckoSession,
+        navDelegate: MuseNavigationDelegate,
+        contentDelegate: MuseContentDelegate,
+        progressDelegate: MuseProgressDelegate,
+        permissionDelegate: MusePermissionDelegate
+    ) {
+        self.accountId = accountId
+        self.session = session
+        self.navDelegate = navDelegate
+        self.contentDelegate = contentDelegate
+        self.progressDelegate = progressDelegate
+        self.permissionDelegate = permissionDelegate
+    }
+}
+
+@MainActor
 final class MuseWeb {
     static let shared = MuseWeb()
     private var bundles: [String: MuseSessionBundle] = [:]
+    private var probeBundles: [String: MuseProbeBundle] = [:]
+    private var probeAccountBySession: [ObjectIdentifier: String] = [:]
+    private var probeStage: [String: String] = [:]
+    private var probeTimers: [String: DispatchWorkItem] = [:]
+    private var probeQueue: [String] = []
+    private var probeInFlight: String?
+    private var probeLastAttempt: [String: Date] = [:]
     private var activeAccountIdValue: String?
     private var loadingByAccount: [String: Bool] = [:]
     private var failedByAccount: Set<String> = []
@@ -299,11 +332,18 @@ final class MuseWeb {
         guard title.hasPrefix(prefix) else { return }
         let encoded = String(title.dropFirst(prefix.count))
         guard let data = Data(base64Encoded: encoded, options: [.ignoreUnknownCharacters]),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let bundle = bundles.values.first(where: { $0.session === session }) else {
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return
         }
-        let accountId = bundle.accountId
+        let accountId: String
+        if let bundle = bundles.values.first(where: { $0.session === session }) {
+            accountId = bundle.accountId
+        } else if let probeId = probeAccountBySession[ObjectIdentifier(session)] {
+            accountId = probeId
+        } else {
+            return
+        }
+        let isProbe = probeAccountBySession[ObjectIdentifier(session)] != nil
         let loginState = loginStateByAccount[accountId] ?? .unknown
         guard loginState == .loggedIn else {
             museLog("profile sync ignored id=\(accountId.prefix(8)) state=\(loginState)")
@@ -311,6 +351,11 @@ final class MuseWeb {
         }
         let store = MuseAccountStore.shared
         guard let account = store.account(id: accountId) else { return }
+        defer {
+            if isProbe {
+                self.probePayloadReceived(accountId: accountId)
+            }
+        }
 
         let name = (object["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let avatar = object["avatar"] as? String ?? ""
@@ -353,10 +398,158 @@ final class MuseWeb {
         MuseLoginProbe.shared.probe(contexts: contexts) { [weak self] states in
             guard let self, generation == self.loginProbeGeneration else { return }
             self.loginStateByAccount = states
+            for (id, state) in states where state != .loggedIn {
+                self.finishProbe(accountId: id)
+            }
             let summary = states.map { "\($0.key.prefix(8))=\($0.value)" }.sorted().joined(separator: ",")
             museLog("login states \(summary)")
             self.onStatusChanged?()
+            self.scheduleProbeIfNeeded()
         }
+    }
+
+    private func probeNeeded(_ account: MuseAccount) -> Bool {
+        let hasName = !(account.onlineName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasAvatar = account.avatarDataURL?.hasPrefix("data:image/") == true
+        return !hasName || !hasAvatar || account.quotaFreePercent == nil
+    }
+
+    private func scheduleProbeIfNeeded() {
+        let store = MuseAccountStore.shared
+        for account in store.accounts {
+            guard loginStateByAccount[account.id] == .loggedIn else { continue }
+            guard probeNeeded(account) else { continue }
+            if probeInFlight == account.id || probeBundles[account.id] != nil || probeQueue.contains(account.id) {
+                continue
+            }
+            if let last = probeLastAttempt[account.id], Date().timeIntervalSince(last) < 120 {
+                continue
+            }
+            probeQueue.append(account.id)
+        }
+        pumpProbeQueue()
+    }
+
+    private func pumpProbeQueue() {
+        guard probeInFlight == nil, !probeQueue.isEmpty else { return }
+        let accountId = probeQueue.removeFirst()
+        guard let account = MuseAccountStore.shared.account(id: accountId),
+              loginStateByAccount[accountId] == .loggedIn else {
+            pumpProbeQueue()
+            return
+        }
+        probeInFlight = accountId
+        probeLastAttempt[accountId] = Date()
+        startProbe(account: account, stage: "usage")
+    }
+
+    private func makeProbeBundle(for account: MuseAccount) -> MuseProbeBundle {
+        let context = MuseAccountStore.shared.contextIds(for: account)
+        let settings = GeckoSessionSettings(
+            websiteMode: MuseUserAgent.websiteMode(),
+            pageZoom: PageZoomSetting(level: MuseConfig.pageZoomLevel),
+            language: LanguageSetting(codes: ["zh-CN", "zh", "en"]),
+            sessionContextId: context.safe,
+            unsafeSessionContextId: context.raw
+        )
+        let session = GeckoSession(settings: settings)
+        let navDelegate = MuseNavigationDelegate()
+        let contentDelegate = MuseContentDelegate()
+        let progressDelegate = MuseProgressDelegate()
+        let permissionDelegate = MusePermissionDelegate()
+        session.navigationDelegate = navDelegate
+        session.contentDelegate = contentDelegate
+        session.progressDelegate = progressDelegate
+        session.permissionDelegate = permissionDelegate
+        let windowId = "muse" + String(context.safe.dropFirst(5)) + "-" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        session.open(windowId: windowId)
+        return MuseProbeBundle(
+            accountId: account.id,
+            session: session,
+            navDelegate: navDelegate,
+            contentDelegate: contentDelegate,
+            progressDelegate: progressDelegate,
+            permissionDelegate: permissionDelegate
+        )
+    }
+
+    private func startProbe(account: MuseAccount, stage: String) {
+        let bundle = makeProbeBundle(for: account)
+        probeBundles[account.id] = bundle
+        probeAccountBySession[ObjectIdentifier(bundle.session)] = account.id
+        probeStage[account.id] = stage
+        let url = stage == "profile"
+            ? "https://muse.ai/?muse_probe=1"
+            : "https://muse.ai/settings/usage?muse_probe=1"
+        scheduleProbeTimeout(accountId: account.id)
+        bundle.session.load(url)
+        museLog("probe start id=\(account.id.prefix(8)) stage=\(stage) url=\(url)")
+    }
+
+    private func scheduleProbeTimeout(accountId: String, seconds: TimeInterval = 18) {
+        probeTimers.removeValue(forKey: accountId)?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.probeBundles[accountId] != nil else { return }
+            self.handleProbeTimeout(accountId: accountId)
+        }
+        probeTimers[accountId] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func handleProbeTimeout(accountId: String) {
+        let stage = probeStage[accountId] ?? "usage"
+        if stage == "usage", let account = MuseAccountStore.shared.account(id: accountId) {
+            let hasName = !(account.onlineName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasAvatar = account.avatarDataURL?.hasPrefix("data:image/") == true
+            if account.quotaFreePercent != nil && (!hasName || !hasAvatar) {
+                switchProbeToProfile(accountId: accountId)
+                return
+            }
+        }
+        museLog("probe timeout id=\(accountId.prefix(8)) stage=\(stage)")
+        finishProbe(accountId: accountId)
+    }
+
+    private func switchProbeToProfile(accountId: String) {
+        guard let bundle = probeBundles[accountId] else {
+            finishProbe(accountId: accountId)
+            return
+        }
+        probeStage[accountId] = "profile"
+        scheduleProbeTimeout(accountId: accountId)
+        bundle.session.load("https://muse.ai/?muse_probe=1")
+        museLog("probe profile id=\(accountId.prefix(8))")
+    }
+
+    private func probePayloadReceived(accountId: String) {
+        guard probeBundles[accountId] != nil,
+              let account = MuseAccountStore.shared.account(id: accountId) else { return }
+        let hasName = !(account.onlineName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasAvatar = account.avatarDataURL?.hasPrefix("data:image/") == true
+        let hasQuota = account.quotaFreePercent != nil
+        let stage = probeStage[accountId] ?? "usage"
+        if stage == "usage" {
+            if hasQuota && hasName && hasAvatar {
+                finishProbe(accountId: accountId)
+            } else if hasQuota && (!hasName || !hasAvatar) {
+                switchProbeToProfile(accountId: accountId)
+            }
+        } else if hasName && hasAvatar {
+            finishProbe(accountId: accountId)
+        }
+    }
+
+    private func finishProbe(accountId: String) {
+        probeTimers.removeValue(forKey: accountId)?.cancel()
+        if let bundle = probeBundles.removeValue(forKey: accountId) {
+            probeAccountBySession.removeValue(forKey: ObjectIdentifier(bundle.session))
+            bundle.session.close()
+        }
+        probeStage.removeValue(forKey: accountId)
+        if probeInFlight == accountId {
+            probeInFlight = nil
+        }
+        pumpProbeQueue()
     }
 
     func locationChanged(session: GeckoSession, url: String) {
