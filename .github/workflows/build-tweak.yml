@@ -87,8 +87,8 @@ jobs:
           print('account handoff and context attribute verified before createBrowser remote')
           PY
 
-      - name: Install ldid
-        run: brew install ldid
+      - name: Install ldid and dpkg
+        run: brew install ldid dpkg
 
       - name: Build GeckoView framework
         run: |
@@ -129,15 +129,18 @@ jobs:
           cp tweak/gecko/MuseProfileParent.sys.mjs "$RUNNER_TEMP/tweak-out/actors/"
           cp tweak/gecko/MuseProfileChild.sys.mjs "$RUNNER_TEMP/tweak-out/actors/"
 
-      - name: Upload tweak artifact
+      - name: Package three MuseFloating debs
+        run: |
+          set -euo pipefail
+          python3 packaging/build_deb.py "$RUNNER_TEMP/tweak-out" "$RUNNER_TEMP/debs" "0.1.2-e2f667dc"
+          ls -lh "$RUNNER_TEMP/debs"
+          shasum -a 256 "$RUNNER_TEMP/debs"/*.deb
+
+      - name: Upload MuseFloating debs
         uses: actions/upload-artifact@v4
         with:
-          name: MuseFloating
-          path: |
-            ${{ runner.temp }}/tweak-out/MuseFloating.dylib
-            ${{ runner.temp }}/tweak-out/MuseFloating.plist
-            ${{ runner.temp }}/tweak-out/geckoview.js
-            ${{ runner.temp }}/tweak-out/actors/*.sys.mjs
+          name: MuseFloating-debs
+          path: ${{ runner.temp }}/debs/*.deb
           if-no-files-found: error
           retention-days: 7
           overwrite: true
