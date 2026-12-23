@@ -125,6 +125,20 @@ final class MuseAccountStore {
         save()
     }
 
+    /// Restores an account without changing its UUID. Returns true when it was new.
+    @discardableResult
+    func upsert(_ account: MuseAccount) -> Bool {
+        loadIfNeeded()
+        if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+            accounts[index] = account
+            save()
+            return false
+        }
+        accounts.append(account)
+        save()
+        return true
+    }
+
     func remove(_ id: String) {
         loadIfNeeded()
         guard accounts.count > 1, let index = accounts.firstIndex(where: { $0.id == id }) else { return }
