@@ -194,12 +194,20 @@ final class MuseBackupManager {
     }
 
     func exportAsync(accountIDs: Set<String>, options: MuseBackupOptions) async throws -> URL {
-        // Let the SwiftUI spinner render before the SQLite read starts.
-        try await Task.sleep(nanoseconds: 120_000_000)
+        // 给 SwiftUI 先提交“正在导出”这一帧；冷启动首帧更慢，所以比原来多等一点。
+        try await Task.sleep(nanoseconds: 160_000_000)
+
+        // 冷启动时 Gecko 可能还没创建 cookies.sqlite，短暂等待，避免首击抢跑失败。
+        var waited = 0
+        while cookiesPath() == nil && waited < 20 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+
         let started = Date()
         let url = try export(accountIDs: accountIDs, options: options)
         let elapsed = Date().timeIntervalSince(started)
-        let minimumDisplay: TimeInterval = 0.25
+        let minimumDisplay: TimeInterval = 0.45
         if elapsed < minimumDisplay {
             try? await Task.sleep(nanoseconds: UInt64((minimumDisplay - elapsed) * 1_000_000_000))
         }
@@ -218,6 +226,7 @@ final class MuseBackupManager {
         return document
     }
 
+    @MainActor
     func importBackup(
         _ document: MuseBackupDocument,
         selectedIDs: Set<String>,
@@ -253,6 +262,18 @@ final class MuseBackupManager {
             throw MuseBackupError.writeFailed("无法创建待恢复目录")
         }
         try data.write(to: pending, options: .atomic)
+
+        // 账号元数据立即可见；Cookie 仍由 pending-restore.json 在下次启动前应用。
+        for entry in selected {
+            let exists = MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id }
+            if exists && conflict == .skip { continue }
+            var account = entry.account
+            if !document.options.includeCookies {
+                account.logged = false
+            }
+            _ = MuseAccountStore.shared.upsert(account)
+        }
+
         museLog("backup staged accounts=\(selected.count) cookies=\(result.cookieRows)")
         return result
     }
@@ -549,6 +570,7 @@ struct MuseBackupView: View {
                 onImported: { _ in
                     pendingBackup = nil
                     reloadAccounts()
+                    MuseWeb.shared.onAccountChanged?()
                 }
             )
         }
@@ -854,6 +876,10 @@ struct MuseBackupView: View {
             includeQuota: includeQuota
         )
         Task {
+            // 强制让当前 UI 先提交一帧，再进入导出。
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            museLog("backup export start accounts=\(ids.count)")
             do {
                 let url = try await MuseBackupManager.shared.exportAsync(
                     accountIDs: ids,
@@ -863,12 +889,14 @@ struct MuseBackupView: View {
                     isExporting = false
                     shareItem = MuseShareItem(url: url)
                     MuseHaptics.success()
+                    museLog("backup export done")
                 }
             } catch {
                 await MainActor.run {
                     isExporting = false
                     MuseHaptics.error()
                     alert = MuseBackupAlert(title: "导出失败", message: error.localizedDescription)
+                    museLog("backup export failed \(error.localizedDescription)")
                 }
             }
         }
@@ -886,7 +914,7 @@ struct MuseBackupView: View {
     }
 
     private func importedSummary(_ result: MuseBackupImportResult) -> String {
-        "已暂存 \(result.added + result.updated) 个账号、\(result.cookieRows) 条 Cookie。请从后台完全退出 App（上滑关闭），再重新打开；Cookie 会在启动前写入。"
+        "已导入 \(result.added + result.updated) 个账号、\(result.cookieRows) 条 Cookie；账号列表和侧栏已刷新，Cookie 将在下次启动时写入。"
     }
 }
 
@@ -900,6 +928,7 @@ struct MuseBackupImportView: View {
     @State private var conflict: MuseBackupConflict = .overwrite
     @State private var alert: MuseBackupAlert?
     @State private var importedResult: MuseBackupImportResult?
+    @State private var importedIDs: Set<String> = []
     @State private var successMessage: String?
 
     init(
@@ -942,7 +971,11 @@ struct MuseBackupImportView: View {
                         symbol: "xmark",
                         label: importedResult == nil ? "取消" : "关闭"
                     ) {
-                        onCancel()
+                        if let result = importedResult {
+                            onImported(result)
+                        } else {
+                            onCancel()
+                        }
                     }
                 }
             }
@@ -1001,6 +1034,8 @@ struct MuseBackupImportView: View {
         VStack(spacing: 7) {
             ForEach(document.accounts, id: \.account.id) { entry in
                 let on = selected.contains(entry.account.id)
+                let already = MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id }
+                let imported = importedResult != nil && importedIDs.contains(entry.account.id)
                 Button {
                     MuseHaptics.tap()
                     if on { selected.remove(entry.account.id) } else { selected.insert(entry.account.id) }
@@ -1022,9 +1057,9 @@ struct MuseBackupImportView: View {
                                 .foregroundColor(Color(MuseTheme.textDim))
                         }
                         Spacer(minLength: 0)
-                        Text(MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id } ? "已有账号" : "新账号")
+                        Text(imported ? "已导入" : (already ? "已有账号" : "新账号"))
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id } ? Color(MuseTheme.greenText) : Color(MuseTheme.textMuted))
+                            .foregroundColor(imported || already ? Color(MuseTheme.greenText) : Color(MuseTheme.textMuted))
                     }
                     .padding(9)
                     .background(RoundedRectangle(cornerRadius: 13).fill(Color(on ? MuseTheme.cardActive : MuseTheme.cardBackground)))
@@ -1150,19 +1185,24 @@ struct MuseBackupImportView: View {
         .background(Color(MuseTheme.sidebarBackground))
     }
 
+    @MainActor
     private func performImport() {
         if let result = importedResult {
             onImported(result)
             return
         }
         do {
+            let existingIDs = Set(MuseAccountStore.shared.accounts.map(\.id))
             let result = try MuseBackupManager.shared.importBackup(
                 document,
                 selectedIDs: selected,
                 conflict: conflict
             )
             importedResult = result
-            successMessage = "已暂存 \(result.added + result.updated) 个账号、\(result.cookieRows) 条 Cookie。请从后台完全退出 App，再重新打开。"
+            importedIDs = Set(selected.filter { conflict != .skip || !existingIDs.contains($0) })
+            MuseWeb.shared.onAccountChanged?()
+            MuseWeb.shared.refreshLoginStates()
+            successMessage = "已导入 \(result.added + result.updated) 个账号，账号列表和侧栏已刷新；Cookie 将于下次启动时写入。"
             let feedback = UINotificationFeedbackGenerator()
             feedback.prepare()
             feedback.notificationOccurred(.success)
