@@ -255,6 +255,8 @@ final class MuseWeb {
     private var probeQueue: [String] = []
     private var probeInFlight: String?
     private var probeLastAttempt: [String: Date] = [:]
+    private var quotaFetchInFlight: Set<String> = []
+    private var quotaFetchLastAttempt: [String: Date] = [:]
     private var activeAccountIdValue: String?
     private var loadingByAccount: [String: Bool] = [:]
     private var failedByAccount: Set<String> = []
@@ -418,6 +420,9 @@ final class MuseWeb {
         let store = MuseAccountStore.shared
         for account in store.accounts {
             guard loginStateByAccount[account.id] == .loggedIn else { continue }
+            if account.quotaFreePercent == nil {
+                fetchQuotaIfNeeded(account)
+            }
             guard probeNeeded(account) else { continue }
             if probeInFlight == account.id || probeBundles[account.id] != nil || probeQueue.contains(account.id) {
                 continue
@@ -428,6 +433,44 @@ final class MuseWeb {
             probeQueue.append(account.id)
         }
         pumpProbeQueue()
+    }
+
+    private func fetchQuotaIfNeeded(_ account: MuseAccount) {
+        guard account.quotaFreePercent == nil else { return }
+        guard !quotaFetchInFlight.contains(account.id) else { return }
+        if let last = quotaFetchLastAttempt[account.id], Date().timeIntervalSince(last) < 120 {
+            return
+        }
+        quotaFetchInFlight.insert(account.id)
+        quotaFetchLastAttempt[account.id] = Date()
+        let context = MuseAccountStore.shared.contextIds(for: account)
+        MuseQuotaProbe.shared.fetch(accountId: account.id, safeContext: context.safe) { [weak self] quota in
+            guard let self else { return }
+            self.quotaFetchInFlight.remove(account.id)
+            guard let quota else {
+                museLog("quota fetch failed id=\(account.id.prefix(8))")
+                self.scheduleProbeIfNeeded()
+                return
+            }
+            let store = MuseAccountStore.shared
+            guard let current = store.account(id: account.id) else { return }
+            var changed = false
+            if quota.pct >= 0, current.quotaFreePercent != quota.pct { changed = true }
+            if !quota.reset.isEmpty, current.quotaResetText != quota.reset { changed = true }
+            if !quota.extra.isEmpty, current.quotaExtraText != quota.extra { changed = true }
+            if quota.pct >= 0, current.quotaExtraPercent != quota.extraPct { changed = true }
+            if changed {
+                store.update(account.id) { target in
+                    if quota.pct >= 0 { target.quotaFreePercent = quota.pct }
+                    if !quota.reset.isEmpty { target.quotaResetText = quota.reset }
+                    if !quota.extra.isEmpty { target.quotaExtraText = quota.extra }
+                    if quota.pct >= 0 { target.quotaExtraPercent = quota.extraPct }
+                }
+                museLog("quota sync id=\(account.id.prefix(8)) pct=\(quota.pct) extra=\(quota.extra)")
+                self.onAccountChanged?()
+            }
+            self.probePayloadReceived(accountId: account.id)
+        }
     }
 
     private func pumpProbeQueue() {
