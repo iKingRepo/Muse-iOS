@@ -620,30 +620,56 @@ function idbManifests(db) {
   });
 }
 
-function idbAvatarBlob(db, imagePath) {
+function assetToBlob(win, value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  try {
+    const mime = String(value.mimeType || value.type || "");
+    let buf = value.buffer || value.data || value.bytes;
+    if (!buf) {
+      return null;
+    }
+    if (ArrayBuffer.isView(buf)) {
+      buf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    }
+    if (Object.prototype.toString.call(buf) !== "[object ArrayBuffer]") {
+      return null;
+    }
+    return new win.Blob([buf], { type: mime || "application/octet-stream" });
+  } catch (e) {
+    return null;
+  }
+}
+
+function idbAvatarBlob(win, db, imagePath) {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction("assets", "readonly");
       const req = tx.objectStore("assets").openCursor();
-      let found = null;
+      let fallback = null;
       req.onerror = () => resolve(null);
       req.onsuccess = () => {
         const cur = req.result;
         if (!cur) {
-          return resolve(found);
+          return resolve(fallback);
         }
         try {
-          const key = String(cur.key || "");
-          const blob = findImageBlob(cur.value, 0);
-          if (blob && (!imagePath || key.indexOf(imagePath) >= 0)) {
-            return resolve(blob);
-          }
-          if (blob && !found) {
-            found = blob;
+          const value = cur.value;
+          const mime = String(value && (value.mimeType || value.type) || "");
+          const path = String(value && (value.path || value.key) || "");
+          const blob = assetToBlob(win, value);
+          if (blob && mime.indexOf("image/") === 0) {
+            if (!imagePath || path.indexOf(imagePath) >= 0) {
+              return resolve(blob);
+            }
+            if (!fallback) {
+              fallback = blob;
+            }
           }
           cur.continue();
         } catch (e) {
-          resolve(found);
+          resolve(fallback);
         }
       };
     } catch (e) {
@@ -674,66 +700,42 @@ async function blobToAvatar(win, blob) {
       try {
         const url = win.URL.createObjectURL(blob);
         const img = new win.Image();
-        img.onload = () => {
-          win.URL.revokeObjectURL(url);
-          resolve(img);
-        };
-        img.onerror = () => {
-          win.URL.revokeObjectURL(url);
-          resolve(null);
-        };
+        img.onload = () => { win.URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { win.URL.revokeObjectURL(url); resolve(null); };
         img.src = url;
-      } catch (e) {
-        resolve(null);
-      }
+      } catch (e) { resolve(null); }
     });
   }
-  if (!bitmap) {
-    return "";
-  }
+  if (!bitmap) return "";
   const w = bitmap.width || bitmap.naturalWidth || 0;
   const h = bitmap.height || bitmap.naturalHeight || 0;
-  if (w < 16 || h < 16) {
-    return "";
-  }
-  const side = Math.min(64, Math.min(w, h));
+  if (w < 16 || h < 16) return "";
+  const scale = Math.min(1, 256 / Math.max(w, h));
+  const tw = Math.max(1, Math.round(w * scale));
+  const th = Math.max(1, Math.round(h * scale));
   let canvas;
   let ctx;
   try {
     if (typeof win.OffscreenCanvas === "function") {
-      canvas = new win.OffscreenCanvas(side, side);
+      canvas = new win.OffscreenCanvas(tw, th);
       ctx = canvas.getContext("2d");
     } else {
       canvas = win.document.createElement("canvas");
-      canvas.width = side;
-      canvas.height = side;
+      canvas.width = tw;
+      canvas.height = th;
       ctx = canvas.getContext("2d");
     }
-  } catch (e) {
-    return "";
-  }
-  if (!ctx) {
-    return "";
-  }
-  ctx.drawImage(bitmap, (w - side) / 2, (h - side) / 4, side, side, 0, 0, side, side);
-  if (bitmap.close) {
-    try {
-      bitmap.close();
-    } catch (e) {
-    }
-  }
+  } catch (e) { return ""; }
+  if (!ctx) return "";
+  ctx.drawImage(bitmap, 0, 0, w, h, 0, 0, tw, th);
+  if (bitmap.close) { try { bitmap.close(); } catch (e) {} }
   if (typeof canvas.convertToBlob === "function") {
     try {
-      const out = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.66 });
+      const out = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.7 });
       return await blobToDataUrl(win, out);
-    } catch (e) {
-    }
+    } catch (e) {}
   }
-  try {
-    return canvas.toDataURL("image/jpeg", 0.66);
-  } catch (e) {
-    return "";
-  }
+  try { return canvas.toDataURL("image/jpeg", 0.7); } catch (e) { return ""; }
 }
 
 async function readIdentityCache(win) {
@@ -763,19 +765,57 @@ async function readIdentityCache(win) {
     }
     const imagePath = findImagePath(payload, 0) || findImagePath(identity, 0);
     let avatar = "";
+    let blobInfo = "0";
     try {
-      const blob = await idbAvatarBlob(db, imagePath);
+      const blob = await idbAvatarBlob(win, db, imagePath);
       if (blob) {
+        blobInfo = blob.size + ":" + (blob.type || "none").slice(0, 12);
         avatar = await blobToAvatar(win, blob);
       }
     } catch (e) {
+      blobInfo = "err:" + String(e).slice(0, 16);
     }
-    return { name, avatar };
+        return { name, avatar };
   } finally {
     try {
       db.close();
     } catch (e) {
     }
+  }
+}
+
+
+const MUSE_USAGE_ACTION = "40c985ea28ddf1a46e03882544f090568fddef8571";
+const MUSE_USAGE_TREE = '["",{"children":["(shell)",{"children":["settings",{"children":["usage",{"children":["__PAGE__",{}]}]}]}]}]';
+
+async function fetchQuotaDirect(win) {
+  try {
+    const raw = win.wrappedJSObject || win;
+    const X = raw.XMLHttpRequest || win.XMLHttpRequest;
+    if (typeof X !== "function") {
+      return null;
+    }
+    const xhr = new X();
+    const done = new Promise((resolve) => {
+      xhr.onload = () => resolve(xhr.status);
+      xhr.onerror = () => resolve(0);
+      xhr.ontimeout = () => resolve(0);
+    });
+    xhr.open("POST", "https://muse.ai/settings/usage", true);
+    xhr.timeout = 12000;
+    xhr.setRequestHeader("Accept", "text/x-component");
+    xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+    xhr.setRequestHeader("Next-Action", MUSE_USAGE_ACTION);
+    xhr.setRequestHeader("Next-Router-State-Tree", MUSE_USAGE_TREE);
+    xhr.setRequestHeader("Next-Url", "/settings/usage");
+    xhr.send('[{"includeAgreement":true}]');
+    const status = await done;
+    if (status !== 200) {
+      return null;
+    }
+    return quotaFromText(String(xhr.responseText || ""));
+  } catch (e) {
+    return null;
   }
 }
 
@@ -790,6 +830,8 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this._identityAt = 0;
       this._identityLastAttempt = 0;
       this._identityPending = false;
+      this._quotaAt = 0;
+      this._quotaPending = false;
       this.scheduleScan(500);
     }
   }
@@ -818,10 +860,10 @@ export class MuseProfileChild extends GeckoViewActorChild {
   }
 
   refreshIdentityCache(win, probe) {
-    if (!probe || this._identityPending) {
+    if (this._identityPending) {
       return;
     }
-    if (this._identity && Date.now() - (this._identityAt || 0) < 60000) {
+    if (this._identity && Date.now() - (this._identityAt || 0) < 10000) {
       return;
     }
     if (this._identityLastAttempt && Date.now() - this._identityLastAttempt < 2000) {
@@ -840,6 +882,29 @@ export class MuseProfileChild extends GeckoViewActorChild {
       }
     }).catch(() => {
       this._identityPending = false;
+      this.scheduleScan(2500);
+    });
+  }
+
+  refreshQuotaCache(win, probe) {
+    if (this._quotaPending) {
+      return;
+    }
+    if (this._directQuota && Date.now() - (this._quotaAt || 0) < 15000) {
+      return;
+    }
+    this._quotaPending = true;
+    this._quotaAt = Date.now();
+    fetchQuotaDirect(win).then((quota) => {
+      this._quotaPending = false;
+      if (quota) {
+        this._directQuota = quota;
+        this.scheduleScan(200);
+      } else {
+        this.scheduleScan(2500);
+      }
+    }).catch(() => {
+      this._quotaPending = false;
       this.scheduleScan(2500);
     });
   }
@@ -882,10 +947,10 @@ export class MuseProfileChild extends GeckoViewActorChild {
 
     let name = "";
     let avatar = "";
-    if (probe) {
-      this.refreshIdentityCache(win, probe);
-    }
+    this.refreshIdentityCache(win, probe);
+    this.refreshQuotaCache(win, probe);
     const cached = this._identity || {};
+    const quota = this._directQuota || null;
     name = cached.name || "";
     avatar = cached.avatar || "";
 
@@ -893,19 +958,21 @@ export class MuseProfileChild extends GeckoViewActorChild {
       v: 1,
       name: name || "",
       avatar: avatar || "",
-      pct: null,
-      reset: "",
-      extra: "",
-      extraPct: 0,
+      pct: quota && quota.pct >= 0 ? quota.pct : null,
+      reset: quota ? quota.reset : "",
+      extra: quota ? quota.extra : "",
+      extraPct: quota && quota.extraPct >= 0 ? quota.extraPct : 0,
     };
-    if (!payload.name && !payload.avatar) {
+    if (!payload.name && !payload.avatar && payload.pct === null && !payload.extra) {
       this.scheduleScan(probe ? 2500 : 4000);
       return;
     }
 
     const json = JSON.stringify(payload);
-    if (json !== this._lastJson) {
+    const now = Date.now();
+    if (json !== this._lastJson || !this._lastTitleAt || now - this._lastTitleAt > 12000) {
       this._lastJson = json;
+      this._lastTitleAt = now;
       try {
         const encoded = win.btoa(unescape(encodeURIComponent(json)));
         const marker = "MUSESYNC:" + encoded;
