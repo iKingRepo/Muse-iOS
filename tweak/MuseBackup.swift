@@ -51,6 +51,12 @@ struct MuseBackupImportResult {
     var cookieRows: Int = 0
 }
 
+struct MuseBackupStagedRestore: Codable {
+    var document: MuseBackupDocument
+    var selectedIDs: [String]
+    var conflict: MuseBackupConflict
+}
+
 enum MuseBackupError: LocalizedError {
     case noAccounts
     case databaseUnavailable
@@ -94,6 +100,13 @@ final class MuseBackupManager {
             if FileManager.default.fileExists(atPath: candidate) { return candidate }
         }
         return nil
+    }
+
+    private var pendingRestoreURL: URL? {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        guard let dir = support?.appendingPathComponent("MuseFloating", isDirectory: true) else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("pending-restore.json")
     }
 
     private func contextAttribute(for accountId: String) -> String {
@@ -193,29 +206,84 @@ final class MuseBackupManager {
         selectedIDs: Set<String>,
         conflict: MuseBackupConflict
     ) throws -> MuseBackupImportResult {
-        guard let path = cookiesPath() else { throw MuseBackupError.databaseUnavailable }
         let selected = document.accounts.filter { selectedIDs.contains($0.account.id) }
         guard !selected.isEmpty else { throw MuseBackupError.noAccounts }
 
         var result = MuseBackupImportResult()
-        var cookieEntries: [(String, [MuseBackupCookie])] = []
         for entry in selected {
             let exists = MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id }
             if exists && conflict == .skip {
                 result.skipped += 1
-                continue
+            } else if exists {
+                result.updated += 1
+            } else {
+                result.added += 1
             }
-            let isNew = MuseAccountStore.shared.upsert(entry.account)
-            if isNew { result.added += 1 } else { result.updated += 1 }
-            if document.options.includeCookies, !entry.cookies.isEmpty {
-                cookieEntries.append((entry.account.id, entry.cookies))
+            if document.options.includeCookies {
+                result.cookieRows += entry.cookies.count
             }
         }
 
-        if !cookieEntries.isEmpty {
-            result.cookieRows = try replaceCookies(path: path, entries: cookieEntries)
+        let staged = MuseBackupStagedRestore(
+            document: document,
+            selectedIDs: Array(selectedIDs),
+            conflict: conflict
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(staged)
+        guard let pending = pendingRestoreURL else {
+            throw MuseBackupError.writeFailed("无法创建待恢复目录")
         }
+        try data.write(to: pending, options: .atomic)
+        museLog("backup staged accounts=\(selected.count) cookies=\(result.cookieRows)")
         return result
+    }
+
+    /// Called at app startup before any GeckoSession is opened.
+    func applyPendingRestoreIfNeeded() {
+        guard let pending = pendingRestoreURL,
+              FileManager.default.fileExists(atPath: pending.path) else {
+            return
+        }
+        do {
+            let data = try Data(contentsOf: pending)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let staged = try decoder.decode(MuseBackupStagedRestore.self, from: data)
+            let selected = staged.document.accounts.filter {
+                staged.selectedIDs.contains($0.account.id)
+            }
+            guard !selected.isEmpty else {
+                try? FileManager.default.removeItem(at: pending)
+                return
+            }
+            guard let path = cookiesPath() else {
+                throw MuseBackupError.databaseUnavailable
+            }
+
+            var cookieEntries: [(String, [MuseBackupCookie])] = []
+            var result = MuseBackupImportResult()
+            for entry in selected {
+                let exists = MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id }
+                if exists && staged.conflict == .skip {
+                    result.skipped += 1
+                    continue
+                }
+                let isNew = MuseAccountStore.shared.upsert(entry.account)
+                if isNew { result.added += 1 } else { result.updated += 1 }
+                if staged.document.options.includeCookies, !entry.cookies.isEmpty {
+                    cookieEntries.append((entry.account.id, entry.cookies))
+                }
+            }
+            if !cookieEntries.isEmpty {
+                result.cookieRows = try replaceCookies(path: path, entries: cookieEntries)
+            }
+            try FileManager.default.removeItem(at: pending)
+            museLog("pending restore applied added=\(result.added) updated=\(result.updated) skipped=\(result.skipped) cookies=\(result.cookieRows)")
+        } catch {
+            museLog("pending restore failed \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Cookies
@@ -738,7 +806,7 @@ struct MuseBackupView: View {
     }
 
     private func importedSummary(_ result: MuseBackupImportResult) -> String {
-        "新增 \(result.added) 个，覆盖 \(result.updated) 个，跳过 \(result.skipped) 个，恢复 \(result.cookieRows) 条 Cookie。重启 App 后生效。"
+        "已暂存 \(result.added + result.updated) 个账号、\(result.cookieRows) 条 Cookie。请从后台完全退出 App（上滑关闭），再重新打开；Cookie 会在启动前写入。"
     }
 }
 
