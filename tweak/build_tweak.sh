@@ -12,7 +12,7 @@ mkdir -p "$BUILD_DIR" "$OUT"
 
 xcrun --sdk iphoneos clang \
   -arch arm64 \
-  -miphoneos-version-min=15.0 \
+  -miphoneos-version-min=14.0 \
   -isysroot "$SDK" \
   -fobjc-arc \
   -c "$ROOT/tweak/MuseBootstrap.m" \
@@ -34,7 +34,7 @@ XCC_INCLUDES=(
 )
 
 xcrun --sdk iphoneos swiftc \
-  -target arm64-apple-ios15.0 \
+  -target arm64-apple-ios14.0 \
   -sdk "$SDK" \
   -swift-version 5 \
   -O \
