@@ -21,36 +21,54 @@ enum MuseHaptics {
     }
 }
 
+enum MusePressMetrics {
+    static let rowScale: CGFloat = 0.985
+    static let buttonScale: CGFloat = 0.96
+    static let iconScale: CGFloat = 0.94
+    static let duration: Double = 0.12
+}
+
 struct MusePressButtonStyle: ButtonStyle {
-    var haptic: Bool = true
+    var scale: CGFloat = MusePressMetrics.buttonScale
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed ? scale : 1)
             .opacity(configuration.isPressed ? 0.86 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { pressed in
-                guard pressed, haptic else { return }
-                MuseHaptics.tap()
-            }
+            .animation(.easeOut(duration: MusePressMetrics.duration), value: configuration.isPressed)
     }
 }
 
 struct MusePressRowStyle: ButtonStyle {
-    var haptic: Bool = true
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .background(
-                Color(MuseTheme.cardActive)
-                    .opacity(configuration.isPressed ? 1 : 0)
-            )
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { pressed in
-                guard pressed, haptic else { return }
-                MuseHaptics.tap()
-            }
+            .scaleEffect(configuration.isPressed ? MusePressMetrics.rowScale : 1)
+            .opacity(configuration.isPressed ? 0.94 : 1)
+            .animation(.easeOut(duration: MusePressMetrics.duration), value: configuration.isPressed)
+    }
+}
+
+struct MuseCircleIconButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    var size: CGFloat = 34
+
+    var body: some View {
+        Button {
+            MuseHaptics.tap()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(Color(MuseTheme.iconPrimary))
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color(MuseTheme.sidebarFill)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(MusePressButtonStyle(scale: MusePressMetrics.iconScale))
+        .accessibilityLabel(Text(label))
     }
 }

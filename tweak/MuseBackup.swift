@@ -513,12 +513,8 @@ struct MuseBackupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        MuseHaptics.tap()
+                    MuseCircleIconButton(symbol: "xmark", label: "关闭") {
                         onClose()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
                     }
                 }
             }
@@ -603,10 +599,16 @@ struct MuseBackupView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(Color(MuseTheme.textMuted))
             Spacer()
-            Button("全选") { selected = Set(accounts.map { $0.id }) }
+            Button("全选") {
+                MuseHaptics.tap()
+                selected = Set(accounts.map { $0.id })
+            }
                 .font(.system(size: 11, weight: .semibold))
                 .buttonStyle(MusePressButtonStyle())
-            Button("取消全选") { selected.removeAll() }
+            Button("取消全选") {
+                MuseHaptics.tap()
+                selected.removeAll()
+            }
                 .font(.system(size: 11, weight: .semibold))
                 .buttonStyle(MusePressButtonStyle())
         }
@@ -623,6 +625,7 @@ struct MuseBackupView: View {
     private func accountRow(_ account: MuseAccount) -> some View {
         let on = selected.contains(account.id)
         return Button {
+            MuseHaptics.tap()
             if on { selected.remove(account.id) } else { selected.insert(account.id) }
         } label: {
             HStack(spacing: 10) {
@@ -789,6 +792,7 @@ struct MuseBackupView: View {
             Divider().background(Color(MuseTheme.line))
             HStack(spacing: 9) {
                 Button {
+                    MuseHaptics.tap()
                     showImporter = true
                 } label: {
                     Label("导入", systemImage: "square.and.arrow.down")
@@ -841,6 +845,7 @@ struct MuseBackupView: View {
 
     private func exportSelected() {
         guard !isExporting else { return }
+        MuseHaptics.tap()
         isExporting = true
         let ids = selected
         let options = MuseBackupOptions(
@@ -933,11 +938,11 @@ struct MuseBackupImportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        MuseHaptics.tap()
+                    MuseCircleIconButton(
+                        symbol: "xmark",
+                        label: importedResult == nil ? "取消" : "关闭"
+                    ) {
                         onCancel()
-                    } label: {
-                        Text(importedResult == nil ? "取消" : "关闭")
                     }
                 }
             }
@@ -977,10 +982,16 @@ struct MuseBackupImportView: View {
                 .font(.system(size: 10))
                 .foregroundColor(Color(MuseTheme.textDim))
             Spacer()
-            Button("全选") { selected = Set(document.accounts.map { $0.account.id }) }
+            Button("全选") {
+                MuseHaptics.tap()
+                selected = Set(document.accounts.map { $0.account.id })
+            }
                 .font(.system(size: 10, weight: .semibold))
                 .buttonStyle(MusePressButtonStyle())
-            Button("取消全选") { selected.removeAll() }
+            Button("取消全选") {
+                MuseHaptics.tap()
+                selected.removeAll()
+            }
                 .font(.system(size: 10, weight: .semibold))
                 .buttonStyle(MusePressButtonStyle())
         }
@@ -991,6 +1002,7 @@ struct MuseBackupImportView: View {
             ForEach(document.accounts, id: \.account.id) { entry in
                 let on = selected.contains(entry.account.id)
                 Button {
+                    MuseHaptics.tap()
                     if on { selected.remove(entry.account.id) } else { selected.insert(entry.account.id) }
                 } label: {
                     HStack(spacing: 9) {
@@ -1029,6 +1041,7 @@ struct MuseBackupImportView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(Color(MuseTheme.textMuted))
             Button {
+                MuseHaptics.tap()
                 conflict = .overwrite
             } label: {
                 HStack(spacing: 8) {
@@ -1042,6 +1055,7 @@ struct MuseBackupImportView: View {
             }
             .buttonStyle(MusePressRowStyle())
             Button {
+                MuseHaptics.tap()
                 conflict = .skip
             } label: {
                 HStack(spacing: 8) {
@@ -1099,7 +1113,10 @@ struct MuseBackupImportView: View {
         VStack(spacing: 0) {
             Divider().background(Color(MuseTheme.line))
             HStack(spacing: 9) {
-                Button(importedResult == nil ? "取消" : "关闭", action: onCancel)
+                Button(importedResult == nil ? "取消" : "关闭") {
+                    MuseHaptics.tap()
+                    onCancel()
+                }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(Color(MuseTheme.textPrimary))
                     .frame(maxWidth: .infinity)
@@ -1108,6 +1125,7 @@ struct MuseBackupImportView: View {
                     .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color(MuseTheme.cardBorder), lineWidth: 1))
                     .buttonStyle(MusePressButtonStyle())
                 Button {
+                    MuseHaptics.tap()
                     if let result = importedResult {
                         onImported(result)
                     } else {
