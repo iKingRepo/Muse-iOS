@@ -499,6 +499,286 @@ function scanDom(win) {
   }
 }
 
+function isBlobLike(v) {
+  return !!(v && typeof v === "object" && typeof v.size === "number" &&
+    typeof v.type === "string" && typeof v.arrayBuffer === "function");
+}
+
+function findIdentityObject(obj, depth) {
+  if (!obj || typeof obj !== "object" || depth > 5) {
+    return null;
+  }
+  if (typeof obj.name === "string" && obj.name.trim() && (obj.avatar || obj.avatarInfo)) {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const found = findIdentityObject(item, depth + 1);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  for (const key of Object.keys(obj)) {
+    const found = findIdentityObject(obj[key], depth + 1);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function findImagePath(obj, depth) {
+  if (!obj || typeof obj !== "object" || depth > 6) {
+    return "";
+  }
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const found = findImagePath(item, depth + 1);
+      if (found) {
+        return found;
+      }
+    }
+    return "";
+  }
+  for (const key of Object.keys(obj)) {
+    const val = obj[key];
+    if (key === "image_path" && typeof val === "string" && val) {
+      return val;
+    }
+    if (typeof val === "string" && /workspace\/avatars\/.+\.(webp|png|jpe?g)$/i.test(val)) {
+      return val;
+    }
+    const found = findImagePath(val, depth + 1);
+    if (found) {
+      return found;
+    }
+  }
+  return "";
+}
+
+function findImageBlob(obj, depth) {
+  if (!obj || typeof obj !== "object" || depth > 5) {
+    return null;
+  }
+  if (isBlobLike(obj)) {
+    return (obj.type || "").indexOf("image/") === 0 ? obj : null;
+  }
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      const found = findImageBlob(item, depth + 1);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  for (const key of Object.keys(obj)) {
+    const found = findImageBlob(obj[key], depth + 1);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function idbOpen(win, name) {
+  return new Promise((resolve) => {
+    try {
+      const raw = win.wrappedJSObject || win;
+      const idb = raw.indexedDB || win.indexedDB;
+      if (!idb) {
+        return resolve(null);
+      }
+      const req = idb.open(name);
+      req.onupgradeneeded = () => {
+        try {
+          req.transaction.abort();
+        } catch (e) {
+        }
+        resolve(null);
+      };
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => resolve(req.result);
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+function idbManifests(db) {
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction("manifests", "readonly");
+      const req = tx.objectStore("manifests").getAll();
+      req.onerror = () => resolve([]);
+      req.onsuccess = () => resolve(req.result || []);
+    } catch (e) {
+      resolve([]);
+    }
+  });
+}
+
+function idbAvatarBlob(db, imagePath) {
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction("assets", "readonly");
+      const req = tx.objectStore("assets").openCursor();
+      let found = null;
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) {
+          return resolve(found);
+        }
+        try {
+          const key = String(cur.key || "");
+          const blob = findImageBlob(cur.value, 0);
+          if (blob && (!imagePath || key.indexOf(imagePath) >= 0)) {
+            return resolve(blob);
+          }
+          if (blob && !found) {
+            found = blob;
+          }
+          cur.continue();
+        } catch (e) {
+          resolve(found);
+        }
+      };
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+function blobToDataUrl(win, blob) {
+  return new Promise((resolve) => {
+    try {
+      const fr = new win.FileReader();
+      fr.onload = () => resolve(String(fr.result || ""));
+      fr.onerror = () => resolve("");
+      fr.readAsDataURL(blob);
+    } catch (e) {
+      resolve("");
+    }
+  });
+}
+
+async function blobToAvatar(win, blob) {
+  let bitmap = null;
+  if (typeof win.createImageBitmap === "function") {
+    bitmap = await win.createImageBitmap(blob);
+  } else {
+    bitmap = await new Promise((resolve) => {
+      try {
+        const url = win.URL.createObjectURL(blob);
+        const img = new win.Image();
+        img.onload = () => {
+          win.URL.revokeObjectURL(url);
+          resolve(img);
+        };
+        img.onerror = () => {
+          win.URL.revokeObjectURL(url);
+          resolve(null);
+        };
+        img.src = url;
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+  if (!bitmap) {
+    return "";
+  }
+  const w = bitmap.width || bitmap.naturalWidth || 0;
+  const h = bitmap.height || bitmap.naturalHeight || 0;
+  if (w < 16 || h < 16) {
+    return "";
+  }
+  const side = Math.min(64, Math.min(w, h));
+  let canvas;
+  let ctx;
+  try {
+    if (typeof win.OffscreenCanvas === "function") {
+      canvas = new win.OffscreenCanvas(side, side);
+      ctx = canvas.getContext("2d");
+    } else {
+      canvas = win.document.createElement("canvas");
+      canvas.width = side;
+      canvas.height = side;
+      ctx = canvas.getContext("2d");
+    }
+  } catch (e) {
+    return "";
+  }
+  if (!ctx) {
+    return "";
+  }
+  ctx.drawImage(bitmap, (w - side) / 2, (h - side) / 4, side, side, 0, 0, side, side);
+  if (bitmap.close) {
+    try {
+      bitmap.close();
+    } catch (e) {
+    }
+  }
+  if (typeof canvas.convertToBlob === "function") {
+    try {
+      const out = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.66 });
+      return await blobToDataUrl(win, out);
+    } catch (e) {
+    }
+  }
+  try {
+    return canvas.toDataURL("image/jpeg", 0.66);
+  } catch (e) {
+    return "";
+  }
+}
+
+async function readIdentityCache(win) {
+  const db = await idbOpen(win, "hatch-avatar-cache-v2");
+  if (!db) {
+    return null;
+  }
+  try {
+    const rows = await idbManifests(db);
+    let identity = null;
+    let payload = null;
+    for (const row of rows) {
+      const candidate = findIdentityObject((row && row.payload) || row, 0) ||
+        findIdentityObject(row, 0);
+      if (candidate) {
+        identity = candidate;
+        payload = (row && row.payload) || row;
+        break;
+      }
+    }
+    if (!identity) {
+      return null;
+    }
+    const name = cleanName(identity.name) || String(identity.name || "").trim();
+    if (!name || isBadName(name)) {
+      return null;
+    }
+    const imagePath = findImagePath(payload, 0) || findImagePath(identity, 0);
+    let avatar = "";
+    try {
+      const blob = await idbAvatarBlob(db, imagePath);
+      if (blob) {
+        avatar = await blobToAvatar(win, blob);
+      }
+    } catch (e) {
+    }
+    return { name, avatar };
+  } finally {
+    try {
+      db.close();
+    } catch (e) {
+    }
+  }
+}
+
 export class MuseProfileChild extends GeckoViewActorChild {
   handleEvent(event) {
     if (event.type === "pageshow" || event.type === "DOMContentLoaded") {
@@ -507,6 +787,9 @@ export class MuseProfileChild extends GeckoViewActorChild {
         // installQuotaHook(this.contentWindow);
       } catch (e) {
       }
+      this._identityAt = 0;
+      this._identityLastAttempt = 0;
+      this._identityPending = false;
       this.scheduleScan(500);
     }
   }
@@ -532,6 +815,33 @@ export class MuseProfileChild extends GeckoViewActorChild {
       this._timer = this.contentWindow.setTimeout(() => this.scan(), delay || 800);
     } catch (e) {
     }
+  }
+
+  refreshIdentityCache(win, probe) {
+    if (!probe || this._identityPending) {
+      return;
+    }
+    if (this._identity && Date.now() - (this._identityAt || 0) < 60000) {
+      return;
+    }
+    if (this._identityLastAttempt && Date.now() - this._identityLastAttempt < 2000) {
+      return;
+    }
+    this._identityPending = true;
+    this._identityLastAttempt = Date.now();
+    readIdentityCache(win).then((identity) => {
+      this._identityPending = false;
+      if (identity && identity.name) {
+        this._identity = identity;
+        this._identityAt = Date.now();
+        this.scheduleScan(200);
+      } else {
+        this.scheduleScan(2500);
+      }
+    }).catch(() => {
+      this._identityPending = false;
+      this.scheduleScan(2500);
+    });
   }
 
   scan() {
@@ -572,52 +882,23 @@ export class MuseProfileChild extends GeckoViewActorChild {
 
     let name = "";
     let avatar = "";
-    try {
-      const el = findAvatar(win);
-      if (el) {
-        const foundName = findNameNear(win, el);
-        if (foundName) {
-          name = foundName;
-          avatar = avatarDataUrl(win, el);
-        }
-      }
-    } catch (e) {
+    if (probe) {
+      this.refreshIdentityCache(win, probe);
     }
-
-    let quota = null;
-    try {
-      quota = scanCaptured(win);
-    } catch (e) {
-    }
-    if (!quota) {
-      try {
-        quota = scanNextData(win);
-      } catch (e) {
-      }
-    }
-    if (!quota) {
-      try {
-        quota = scanDom(win);
-      } catch (e) {
-      }
-    }
-    if (!quota && this._lastQuota) {
-      quota = this._lastQuota;
-    }
-    if (quota) {
-      this._lastQuota = quota;
-    }
+    const cached = this._identity || {};
+    name = cached.name || "";
+    avatar = cached.avatar || "";
 
     const payload = {
       v: 1,
       name: name || "",
       avatar: avatar || "",
-      pct: quota && quota.pct >= 0 ? quota.pct : null,
-      reset: quota ? quota.reset : "",
-      extra: quota ? quota.extra : "",
-      extraPct: quota && quota.extraPct >= 0 ? quota.extraPct : 0,
+      pct: null,
+      reset: "",
+      extra: "",
+      extraPct: 0,
     };
-    if (!payload.name && !payload.avatar && payload.pct === null && !payload.extra) {
+    if (!payload.name && !payload.avatar) {
       this.scheduleScan(probe ? 2500 : 4000);
       return;
     }
