@@ -304,6 +304,11 @@ final class MuseWeb {
             return
         }
         let accountId = bundle.accountId
+        let loginState = loginStateByAccount[accountId] ?? .unknown
+        guard loginState == .loggedIn else {
+            museLog("profile sync ignored id=\(accountId.prefix(8)) state=\(loginState)")
+            return
+        }
         let store = MuseAccountStore.shared
         guard let account = store.account(id: accountId) else { return }
 
