@@ -465,7 +465,15 @@ function scanDom(win) {
     if (doc.hidden && !isProbePage(win)) {
       return null;
     }
-    const text = doc.body.innerText || "";
+    let text = doc.body.innerText || "";
+    const hasUsage = /(使用情况|周限额|额外的使用额度|Extra\s+usage|Weekly\s+limit)/i.test(text);
+    const hasValue = /(已使用\s*\d+(?:\.\d+)?%|剩余\s*[\d.,]+\s*(?:亿|万|B|M))/i.test(text);
+    if (!hasUsage || !hasValue) {
+      const raw = doc.body.textContent || "";
+      if (raw) {
+        text = text ? (text + "\n" + raw) : raw;
+      }
+    }
     if (!/(使用情况|周限额|额外的使用额度|Extra\s+usage|Weekly\s+limit)/i.test(text)) {
       return null;
     }
