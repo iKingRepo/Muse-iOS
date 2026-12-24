@@ -40,6 +40,11 @@ if [ -n "$APP" ]; then
             rm -f "$AC/$f" 2>/dev/null || true
         fi
     done
+    for rel in \
+      "Frameworks/GeckoView.framework/Frameworks/moz-src/mobile/shared/components/geckoview/GeckoViewStartup.sys.mjs" \
+      "Frameworks/GeckoView.framework/Frameworks/modules/GeckoViewStorageController.sys.mjs"; do
+        restore_latest "$APP/$rel"
+    done
     killall -9 Reynard 2>/dev/null || true
 fi
 exit 0

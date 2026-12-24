@@ -31,6 +31,7 @@ def main() -> None:
         src / "actors" / "MuseProfileParent.sys.mjs",
         src / "actors" / "MuseProfileChild.sys.mjs",
     ]
+    patcher = here.parent / "tweak" / "patch_gecko_cookie_event.py"
     for item in required:
         if not item.is_file():
             raise SystemExit(f"missing build input: {item}")
@@ -51,6 +52,7 @@ def main() -> None:
         shutil.copy2(src / "MuseFloating.dylib", tweak_dir / "MuseFloating.dylib")
         shutil.copy2(src / "MuseFloating.plist", tweak_dir / "MuseFloating.plist")
         shutil.copy2(src / "geckoview.js", gecko_dir / "geckoview.js")
+        shutil.copy2(patcher, gecko_dir / "patch_gecko_cookie_event.py")
         for actor in ("MuseProfileParent.sys.mjs", "MuseProfileChild.sys.mjs"):
             shutil.copy2(src / "actors" / actor, actors_dir / actor)
 
@@ -86,6 +88,7 @@ def main() -> None:
             gecko_dir / "geckoview.js",
             actors_dir / "MuseProfileParent.sys.mjs",
             actors_dir / "MuseProfileChild.sys.mjs",
+            gecko_dir / "patch_gecko_cookie_event.py",
         ):
             os.chmod(p, 0o644)
 

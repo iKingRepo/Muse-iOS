@@ -46,6 +46,18 @@ for f in MuseProfileParent.sys.mjs MuseProfileChild.sys.mjs; do
     chmod 644 "$AC/$f" 2>/dev/null || true
 done
 
+PATCHER="$SRC/patch_gecko_cookie_event.py"
+if [ -f "$PATCHER" ] && command -v python3 >/dev/null 2>&1; then
+    for f in \
+      "$APP/Frameworks/GeckoView.framework/Frameworks/moz-src/mobile/shared/components/geckoview/GeckoViewStartup.sys.mjs" \
+      "$APP/Frameworks/GeckoView.framework/Frameworks/modules/GeckoViewStorageController.sys.mjs"; do
+        [ -f "$f" ] && cp -p "$f" "$f.bak-muse-$STAMP" 2>/dev/null || true
+    done
+    python3 "$PATCHER" "$APP" || echo "MuseFloating: runtime cookie event patch failed (restart restore still works)."
+else
+    echo "MuseFloating: python3 unavailable, skipping runtime cookie event patch."
+fi
+
 killall -9 Reynard 2>/dev/null || true
 echo "MuseFloating: patched $APP (backup suffix $STAMP)"
 exit 0

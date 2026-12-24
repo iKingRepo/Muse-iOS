@@ -277,6 +277,12 @@ final class MuseBackupManager {
         if !cookieEntries.isEmpty {
             result.cookieRows = cookieEntries.reduce(0) { $0 + $1.1.count }
             stageMigrationCookies(document: document, entries: cookieEntries)
+            if MusePatchInspector.supportsRuntimeCookies() {
+                for (accountId, rows) in cookieEntries {
+                    MuseGeckoCookies.apply(accountId: accountId, cookies: rows)
+                }
+                scheduleRuntimePendingCleanup(ids: Set(cookieEntries.map { $0.0 }))
+            }
         }
 
         if let preferredCurrentId,
@@ -311,6 +317,25 @@ final class MuseBackupManager {
         try? data.write(to: pending, options: .atomic)
         MuseMigrationStore.shared.setPendingRestore(true)
         museLog("migration cookies staged for next boot accounts=\(selected.count)")
+    }
+
+    private func scheduleRuntimePendingCleanup(ids: Set<String>) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+            self?.clearPendingIfMatches(ids: ids)
+        }
+    }
+
+    private func clearPendingIfMatches(ids: Set<String>) {
+        guard let pending = pendingRestoreURL,
+              let data = try? Data(contentsOf: pending) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let staged = try? decoder.decode(MuseBackupStagedRestore.self, from: data),
+              Set(staged.selectedIDs) == ids else { return }
+        try? FileManager.default.removeItem(at: pending)
+        MuseMigrationStore.shared.setPendingRestore(false)
+        museLog("runtime cookie restore pending cleared ids=\(ids.count)")
+        MuseMigrationStore.shared.captureIfNeeded()
     }
 
     func readBackup(from url: URL) throws -> MuseBackupDocument {
@@ -361,8 +386,9 @@ final class MuseBackupManager {
             throw MuseBackupError.writeFailed("无法创建待恢复目录")
         }
         try data.write(to: pending, options: .atomic)
+        MuseMigrationStore.shared.setPendingRestore(true)
 
-        // 账号元数据立即可见；Cookie 仍由 pending-restore.json 在下次启动前应用。
+        // 账号元数据立即可见；支持的 Gecko 版本会同时走运行时写入立即生效。
         for entry in selected {
             let exists = MuseAccountStore.shared.accounts.contains { $0.id == entry.account.id }
             if exists && conflict == .skip { continue }
@@ -373,6 +399,13 @@ final class MuseBackupManager {
             _ = MuseAccountStore.shared.upsert(account)
         }
 
+        if MusePatchInspector.supportsRuntimeCookies(), document.options.includeCookies {
+            let entries = selected.filter { !$0.cookies.isEmpty }
+            for entry in entries {
+                MuseGeckoCookies.apply(accountId: entry.account.id, cookies: entry.cookies)
+            }
+            scheduleRuntimePendingCleanup(ids: selectedIDs)
+        }
         museLog("backup staged accounts=\(selected.count) cookies=\(result.cookieRows)")
         return result
     }
@@ -1303,7 +1336,15 @@ struct MuseBackupImportView: View {
             importedIDs = Set(selected.filter { conflict != .skip || !existingIDs.contains($0) })
             MuseWeb.shared.onAccountChanged?()
             MuseWeb.shared.refreshLoginStates()
-            successMessage = "已导入 \(result.added + result.updated) 个账号，账号列表和侧栏已刷新；Cookie 将于下次启动时写入。"
+            if MusePatchInspector.supportsRuntimeCookies() {
+                successMessage = "已导入 \(result.added + result.updated) 个账号，登录状态正在立即刷新。"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                    MuseWeb.shared.reload()
+                    MuseWeb.shared.refreshLoginStates()
+                }
+            } else {
+                successMessage = "已导入 \(result.added + result.updated) 个账号，账号列表和侧栏已刷新；Cookie 将于下次启动时写入。"
+            }
             let feedback = UINotificationFeedbackGenerator()
             feedback.prepare()
             feedback.notificationOccurred(.success)

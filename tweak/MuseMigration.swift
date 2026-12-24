@@ -112,6 +112,16 @@ enum MusePatchInspector {
         }
         return false
     }
+
+    static func supportsRuntimeCookies() -> Bool {
+        let framework = Bundle.main.bundlePath + "/Frameworks/GeckoView.framework/Frameworks"
+        let controller = framework + "/modules/GeckoViewStorageController.sys.mjs"
+        let startup = framework + "/moz-src/mobile/shared/components/geckoview/GeckoViewStartup.sys.mjs"
+        let fm = FileManager.default
+        guard let c = try? String(contentsOfFile: controller, encoding: .utf8),
+              let s = try? String(contentsOfFile: startup, encoding: .utf8) else { return false }
+        return c.contains("GeckoView:MuseSetCookies") && s.contains("GeckoView:MuseSetCookies")
+    }
 }
 
 @MainActor
@@ -210,13 +220,16 @@ final class MuseMigrationCoordinator {
                 accountIDs: Set(ids),
                 preferredCurrentId: saved.currentId
             )
-            museLog("migration applied added=\(result.added) skipped=\(result.skipped) cookies=\(result.cookieRows)")
-            finish(false)
+            let runtime = MusePatchInspector.supportsRuntimeCookies()
+            museLog("migration applied added=\(result.added) skipped=\(result.skipped) cookies=\(result.cookieRows) runtime=\(runtime)")
+            finish(runtime)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak view] in
                 guard let view else { return }
                 MuseConfirmViewController.present(
                     title: "账号已迁移",
-                    message: "已迁移 \(result.added) 个账号。\n请完全退出 Reynard 后重新打开，登录状态才会生效。",
+                    message: runtime
+                        ? "已迁移 \(result.added) 个账号，登录状态已自动刷新。"
+                        : "已迁移 \(result.added) 个账号。\n请完全退出 Reynard 后重新打开，登录状态才会生效。",
                     confirmTitle: "知道了",
                     destructive: false,
                     singleButton: true,
