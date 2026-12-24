@@ -2,7 +2,7 @@
   <img width="120" height="120" src="docs/muse-icon.png" alt="Muse Floating icon" />
 </p>
 
-# Muse Floating（Muse 多账号隔离插件）
+# Muse 多账号隔离
 
 这是基于 **Reynard Browser** 的越狱插件，为 Muse 网站提供**多账号隔离**和悬浮球侧栏：
 

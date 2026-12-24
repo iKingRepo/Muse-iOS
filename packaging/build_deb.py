@@ -56,11 +56,21 @@ def main() -> None:
 
         control = (here / "control.in").read_text()
         size = sum(p.stat().st_size for p in stage.rglob("*") if p.is_file())
+        env_suffix = {
+            "iphoneos-arm": ".rootful",
+            "iphoneos-arm64": ".rootless",
+            "iphoneos-arm64e": ".roothide",
+        }.get(arch, "")
+        depiction = (
+            "https://ikingrepo.github.io/AITweak/depiction/"
+            f"com.ikingrepo.musefloating{env_suffix}.json"
+        )
         control = (
             control.replace("@VERSION@", version)
             .replace("@ARCH@", arch)
             .replace("@LABEL@", label)
             .replace("@SIZE@", str(max(1, size // 1024)))
+            .replace("@SILEODEPICTION@", depiction)
         )
         (debian_dir / "control").write_text(control)
 

@@ -1,9 +1,15 @@
 Package: com.ikingrepo.musefloating
-Name: Muse Floating
+Name: Muse 多账号隔离
 Version: @VERSION@
 Architecture: @ARCH@
-Description: Muse floating ball, multi-account sidebar and Gecko account context patch. A1 secondary-dialog animation; @LABEL@ build; iOS 14+.
+Description: Muse 多账号隔离 for Reynard Browser
+ - 每个账号独立 Gecko 上下文，Cookie / localStorage / 缓存互不串号
+ - 悬浮球侧栏、账号切换、备份与恢复、登录/额度状态
+ - 浏览器更新后账号迁移与 Gecko 补丁提醒
+ - 环境适配　有根 rootful / 无根 rootless / 隐根 RootHide（iOS 14+）
 Maintainer: iKingRepo
 Author: iKingRepo
 Section: Tweaks
 Installed-Size: @SIZE@
+Icon: https://ikingrepo.github.io/AITweak/icons/musefloating.png
+SileoDepiction: @SILEODEPICTION@
