@@ -274,14 +274,8 @@ final class MuseBackupManager {
             }
         }
 
-        if !cookieEntries.isEmpty, let path = cookiesPath() {
-            do {
-                result.cookieRows = try replaceCookies(path: path, entries: cookieEntries)
-            } catch {
-                museLog("migration cookie write failed \(error.localizedDescription)")
-                stageMigrationCookies(document: document, entries: cookieEntries)
-            }
-        } else if !cookieEntries.isEmpty {
+        if !cookieEntries.isEmpty {
+            result.cookieRows = cookieEntries.reduce(0) { $0 + $1.1.count }
             stageMigrationCookies(document: document, entries: cookieEntries)
         }
 
@@ -315,6 +309,7 @@ final class MuseBackupManager {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(staged), let pending = pendingRestoreURL else { return }
         try? data.write(to: pending, options: .atomic)
+        MuseMigrationStore.shared.setPendingRestore(true)
         museLog("migration cookies staged for next boot accounts=\(selected.count)")
     }
 
@@ -426,7 +421,9 @@ final class MuseBackupManager {
                 result.cookieRows = try replaceCookies(path: path, entries: cookieEntries)
             }
             try FileManager.default.removeItem(at: pending)
+            MuseMigrationStore.shared.setPendingRestore(false)
             museLog("pending restore applied added=\(result.added) updated=\(result.updated) skipped=\(result.skipped) cookies=\(result.cookieRows)")
+            MuseMigrationStore.shared.captureIfNeeded()
         } catch {
             museLog("pending restore failed \(error.localizedDescription)")
         }

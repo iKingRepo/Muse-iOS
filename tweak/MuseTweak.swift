@@ -1207,20 +1207,21 @@ final class MusePageController: UIViewController, UIGestureRecognizerDelegate {
             message: "将删除“\(account.displayName)”及其全部隔离数据（Cookie、缓存、登录状态）。",
             confirmTitle: "删除",
             destructive: true,
-            from: view
-        ) { [weak self] in
-            guard let self else { return }
-            let wasCurrent = store.currentId == id
-            MuseWeb.shared.destroyAccount(account)
-            store.remove(id)
-            self.refreshChrome()
-            if wasCurrent {
-                let next = store.current
-                self.setLoading(true)
-                _ = MuseWeb.shared.showAccount(next, in: self.geckoView)
-                museLog("account switch after delete id=\(next.id)")
+            from: view,
+            onConfirm: { [weak self] in
+                guard let self else { return }
+                let wasCurrent = store.currentId == id
+                MuseWeb.shared.destroyAccount(account)
+                store.remove(id)
+                self.refreshChrome()
+                if wasCurrent {
+                    let next = store.current
+                    self.setLoading(true)
+                    _ = MuseWeb.shared.showAccount(next, in: self.geckoView)
+                    museLog("account switch after delete id=\(next.id)")
+                }
             }
-        }
+        )
     }
 
     private func moveAccount(_ id: String, direction: Int) {

@@ -16,6 +16,7 @@ final class MuseMigrationStore {
 
     private let defaults: UserDefaults
     private let key = "muse.migration.snapshot.v1"
+    private let pendingKey = "muse.migration.pendingRestore"
 
     private init() {
         defaults = UserDefaults(suiteName: "com.ikingrepo.musefloat") ?? .standard
@@ -27,6 +28,13 @@ final class MuseMigrationStore {
     }
     var appBuild: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+    }
+
+    var hasPendingRestore: Bool { defaults.bool(forKey: pendingKey) }
+
+    func setPendingRestore(_ pending: Bool) {
+        defaults.set(pending, forKey: pendingKey)
+        defaults.synchronize()
     }
 
     func snapshot() -> MuseMigrationSnapshot? {
@@ -54,6 +62,10 @@ final class MuseMigrationStore {
     /// 当前容器与快照容器不同且仍有缺失账号时，绝不覆盖旧快照。
     func captureIfNeeded(force: Bool = false) {
         MuseAccountStore.shared.loadIfNeeded()
+        if !force, hasPendingRestore {
+            museLog("migration snapshot kept pending restore")
+            return
+        }
         if !force, let saved = snapshot(), !missingAccountIDs().isEmpty {
             let containerChanged = saved.container != currentContainer
             let versionChanged = saved.appVersion != appVersion || saved.appBuild != appBuild
@@ -198,14 +210,13 @@ final class MuseMigrationCoordinator {
                 accountIDs: Set(ids),
                 preferredCurrentId: saved.currentId
             )
-            MuseMigrationStore.shared.captureIfNeeded(force: true)
             museLog("migration applied added=\(result.added) skipped=\(result.skipped) cookies=\(result.cookieRows)")
-            finish(true)
+            finish(false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak view] in
                 guard let view else { return }
                 MuseConfirmViewController.present(
                     title: "账号已迁移",
-                    message: "已迁移 \(result.added) 个账号。",
+                    message: "已迁移 \(result.added) 个账号。\n请完全退出 Reynard 后重新打开，登录状态才会生效。",
                     confirmTitle: "知道了",
                     destructive: false,
                     singleButton: true,
