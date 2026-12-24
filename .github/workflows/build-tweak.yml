@@ -8,7 +8,7 @@ on:
         required: true
         default: gecko-dist-50611336221-standard
       runner:
-        description: Runner label (default xcode-27; use macos-15 fallback)
+        description: ARM64 runner only (xcode-27 or macos-15; never macos-15-intel)
         required: false
         default: xcode-27
       xcode_version:
@@ -36,6 +36,16 @@ jobs:
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: ${{ inputs.xcode_version || '27.2' }}
+
+      - name: Verify ARM64 runner
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          echo "runner arch: $arch"
+          if [ "$arch" != "arm64" ]; then
+            echo "::error::Use xcode-27 or macos-15 (arm64). macos-15-intel has no Homebrew bottles and spends ~25 minutes building ldid/dpkg from source."
+            exit 1
+          fi
 
       - name: Install Rust for iOS
         uses: dtolnay/rust-toolchain@stable
@@ -99,8 +109,8 @@ jobs:
       - name: Install ldid and dpkg
         run: |
           set -euo pipefail
-          # The Intel image ships a stale openssl@1.1 symlink that blocks
-          # Homebrew from linking openssl@3, which ldid needs.
+          # ARM64 runners have bottles for ldid/dpkg; Intel runners have none
+          # and would build openssl/libplist/dpkg from source for ~25 minutes.
           rm -f /usr/local/bin/openssl
           brew install ldid dpkg || true
           brew link --overwrite openssl@3 || true
