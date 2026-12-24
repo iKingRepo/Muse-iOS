@@ -54,10 +54,13 @@ final class MuseMigrationStore {
     /// 当前容器与快照容器不同且仍有缺失账号时，绝不覆盖旧快照。
     func captureIfNeeded(force: Bool = false) {
         MuseAccountStore.shared.loadIfNeeded()
-        if !force, let saved = snapshot(), saved.container != currentContainer,
-           !missingAccountIDs().isEmpty {
-            museLog("migration snapshot kept old container=\(saved.container.suffix(12)) current=\(currentContainer.suffix(12))")
-            return
+        if !force, let saved = snapshot(), !missingAccountIDs().isEmpty {
+            let containerChanged = saved.container != currentContainer
+            let versionChanged = saved.appVersion != appVersion || saved.appBuild != appBuild
+            if containerChanged || versionChanged {
+                museLog("migration snapshot kept old container=\(saved.container.suffix(12)) current=\(currentContainer.suffix(12))")
+                return
+            }
         }
         guard let document = MuseBackupManager.shared.makeSnapshotDocument() else { return }
         let saved = MuseMigrationSnapshot(
